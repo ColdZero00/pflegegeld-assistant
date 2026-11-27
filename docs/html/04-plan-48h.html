@@ -1,0 +1,88 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'><title>04-plan-48h.md</title><style>body{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;line-height:1.55;color:#222}table{border-collapse:collapse;margin:1rem 0}td,th{border:1px solid #ccc;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f3f3f3}code,pre{background:#f6f6f6;padding:2px 4px;border-radius:4px}pre{padding:10px;overflow:auto}</style></head><body><h1>48h plan</h1>
+<p>Fill in names once skills are known. Vlad is a natural fit for ML/LLM lead.</p>
+<h2>Roles</h2>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Challenge 01 (Infineon)</th>
+<th>Challenge 02 ($15/h)</th>
+<th>Who</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Firmware: ModusToolbox, sensors, LVGL door UI</td>
+<td>Extraction + LLM pipeline (schema, prompts, citations)</td>
+<td></td>
+</tr>
+<tr>
+<td>2</td>
+<td>Edge ML: radar/mic people counting on the NPU</td>
+<td>Rule engine + domain data (tables, checklists) + tests</td>
+<td></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Backend: FastAPI, booking sim, rules, MQTT</td>
+<td>Backend API + artifact generation (letters, PDF, .ics)</td>
+<td></td>
+</tr>
+<tr>
+<td>4</td>
+<td>Web floor map, room-finder chat, pitch + demo</td>
+<td>Front end (Understand / Decide / Done screens), pitch + demo</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2>Timeline</h2>
+<table>
+<thead>
+<tr>
+<th>Block</th>
+<th>Goal</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>H0–2</strong></td>
+<td>Decide the challenge (+ domain for C02). Repo, roles, interfaces (JSON schemas) agreed.</td>
+</tr>
+<tr>
+<td><strong>H2–10</strong></td>
+<td>Skeletons talking end-to-end with fake data. C01: hello-world on the board, sensor example running.</td>
+</tr>
+<tr>
+<td><strong>H10–16</strong></td>
+<td>Sleep in shifts. Never all four asleep at once.</td>
+</tr>
+<tr>
+<td><strong>H16–28</strong></td>
+<td>Core features real. C01: real presence → backend → map. C02: real document → correct result.</td>
+</tr>
+<tr>
+<td><strong>H28</strong></td>
+<td><strong>Feature freeze for the MVP scenario.</strong> It must run start to finish.</td>
+</tr>
+<tr>
+<td><strong>H28–38</strong></td>
+<td>Extras from the idea list, polish, edge cases, and a test dataset of 3–5 demo documents or scenarios.</td>
+</tr>
+<tr>
+<td><strong>H38–44</strong></td>
+<td>Pitch deck, demo script, <strong>record a backup demo video</strong> (essential for remote hardware).</td>
+</tr>
+<tr>
+<td><strong>H44–48</strong></td>
+<td>Rehearse twice, timed. Buffer.</td>
+</tr>
+</tbody>
+</table>
+<h2>Rules</h2>
+<ul>
+<li>Fake it at the interfaces, make it real at the core. Simulated data is fine everywhere except the thing you're showing off.</li>
+<li>One shared demo scenario drives all priorities: if a feature isn't in the demo, it's an extra.</li>
+<li>Commit often; tag a working demo build at H28 and H40.</li>
+</ul></body></html>

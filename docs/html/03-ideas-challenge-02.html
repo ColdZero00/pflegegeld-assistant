@@ -1,0 +1,91 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'><title>03-ideas-challenge-02.md</title><style>body{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;line-height:1.55;color:#222}table{border-collapse:collapse;margin:1rem 0}td,th{border:1px solid #ccc;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f3f3f3}code,pre{background:#f6f6f6;padding:2px 4px;border-radius:4px}pre{padding:10px;overflow:auto}</style></head><body><h1>Challenge 02: The $15-an-Hour Expert (ideas)</h1>
+<h2>How to win this track</h2>
+<ol>
+<li><strong>Narrow user + one task.</strong> Not "legal helper", but "student checking whether their Kollektivvertrag pay is correct".</li>
+<li><strong>A deterministic core.</strong> The LLM extracts and explains; rules and numbers decide. Every claim links back to a clause or source.</li>
+<li><strong>A verifiable "Done".</strong> A concrete artifact: a number, a filled form, a letter ready to send, a pass/fail checklist with evidence.</li>
+<li><strong>Avoid the slide's example</strong> (rental contract). Many teams will build exactly that.</li>
+<li><strong>Local angle:</strong> Austrian / Carinthian specifics make it real and hard to copy.</li>
+</ol>
+<h2>Generic pipeline (works for every idea below)</h2>
+<pre><code>Upload / form ─► Parse (PDF/OCR) ─► LLM extraction to a typed schema (pydantic)
+  ─► Rule engine (deterministic checks, thresholds, deadlines)
+  ─► Understand: plain-language explanation, each point citing source text
+  ─► Decide: 2–3 options with consequences, cost and risk
+  ─► Done: generated artifact (letter / form fields / report) + &quot;verified by&quot; checklist
+</code></pre>
+<p>Stack: Python, FastAPI, pydantic, an LLM API with structured output, a simple React/Streamlit front end, pdfplumber/OCR.</p>
+<h2>Candidate ideas (vote on these)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>User → task</th>
+<th>Understand</th>
+<th>Decide</th>
+<th>Verifiable "Done"</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A</td>
+<td><strong>Employee/student → "Am I paid correctly?"</strong> under the Austrian Kollektivvertrag</td>
+<td>Parse payslip + contract → job group, years, hours</td>
+<td>Underpaid? Claim back pay, ask HR, or ignore</td>
+<td>Calculated gap in € vs. KV table + claim letter to the employer</td>
+<td>Very concrete math, local, few teams will try it. Needs 1–2 KV tables encoded</td>
+</tr>
+<tr>
+<td>B</td>
+<td><strong>Worker/student → Arbeitnehmerveranlagung</strong> (tax refund)</td>
+<td>Which deductions apply (commuter allowance, work equipment, training costs)</td>
+<td>Which deductions to claim; worth filing?</td>
+<td>Estimated refund + exact FinanzOnline fields to fill</td>
+<td>High appeal (everyone has money waiting). Tax formula must be right</td>
+</tr>
+<tr>
+<td>C</td>
+<td><strong>Anyone → understand an official letter</strong> (Finanzamt, AMS, Magistrat, insurer)</td>
+<td>What it says, what's demanded, the deadline</td>
+<td>Pay, object, ask for an extension</td>
+<td>Deadline in the calendar (.ics) + draft objection/reply</td>
+<td>Broad; risky to be shallow. Narrow to one letter type</td>
+</tr>
+<tr>
+<td>D</td>
+<td><strong>Small business owner → website legal compliance</strong> (Impressum, GDPR, cookie banner)</td>
+<td>Crawl the site, check against ECG/MedienG/GDPR checklist</td>
+<td>Which fixes matter (risk of fines vs. effort)</td>
+<td>Pass/fail report + generated Impressum/privacy text</td>
+<td>Demo is very visual: paste a URL → red/green. Rule-based core is easy</td>
+</tr>
+<tr>
+<td>E</td>
+<td><strong>Homeowner → check a contractor quote</strong> (Kostenvoranschlag)</td>
+<td>Line items vs. typical prices, missing items, VAT</td>
+<td>Accept, negotiate, get a second quote</td>
+<td>Flagged lines + negotiation email</td>
+<td>Needs price reference data</td>
+</tr>
+<tr>
+<td>F</td>
+<td><strong>Student → thesis/paper citation &amp; formatting check</strong></td>
+<td>Find broken/missing citations, style errors</td>
+<td>What to fix before submission</td>
+<td>Report + corrected bibliography</td>
+<td>Judges are academics (relatable), but it's close to existing tools</td>
+</tr>
+</tbody>
+</table>
+<p><strong>My shortlist: A or D.</strong>
+- <strong>A</strong> has the strongest "expert at $15/h" story (normally a labour lawyer or the AK), a crisp number as the outcome, and a local twist.
+- <strong>D</strong> has the safest demo (paste a URL live → results in seconds) and the easiest rule-based verification.</p>
+<h2>Demo shape (any idea)</h2>
+<ol>
+<li>Persona slide: "Maria, 23, waitress in Klagenfurt."</li>
+<li>Upload a real-looking (anonymised) document.</li>
+<li>Understand screen: highlighted source text ↔ plain explanation.</li>
+<li>Decide screen: options with € impact.</li>
+<li>Done: download the letter / report, and show the check that proves it's right (e.g. the KV table row it used).</li>
+</ol></body></html>

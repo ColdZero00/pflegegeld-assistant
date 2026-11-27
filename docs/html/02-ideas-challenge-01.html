@@ -1,0 +1,42 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'><title>02-ideas-challenge-01.md</title><style>body{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;line-height:1.55;color:#222}table{border-collapse:collapse;margin:1rem 0}td,th{border:1px solid #ccc;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f3f3f3}code,pre{background:#f6f6f6;padding:2px 4px;border-radius:4px}pre{padding:10px;overflow:auto}</style></head><body><h1>Challenge 01: Smart Campus Room Assistant (ideas)</h1>
+<h2>Core concept: "RoomSense", an honest room status</h2>
+<p>Each room gets a board at the door. It knows whether people are inside (privacy-preserving, no camera), compares that with the booking system, and acts on it.</p>
+<h3>The one scenario to demo end-to-end (ghost booking → freed → used)</h3>
+<ol>
+<li>Z.1.09 is booked 10:00–12:00; the radar detects <strong>0 people</strong> at 10:10.</li>
+<li>The door screen shows: <em>"Booked, but empty. Releasing in 5:00 unless someone checks in."</em> (big "I'm here" button)</li>
+<li>Nobody taps → the room is released → the live floor map flips Z.1.09 to <strong>free</strong>.</li>
+<li>A student asks the map (or the board by voice) <em>"free room for 4 near Z.1?"</em> → gets Z.1.09.</li>
+<li>They walk in → radar detects presence → board shows <em>"Welcome. Free until 12:00"</em> + check-in.</li>
+</ol>
+<p>This covers both "find free rooms" and "ghost bookings" and is fully demoable with one real board plus 4 simulated rooms.</p>
+<h2>Feature menu</h2>
+<p><strong>MVP (must have)</strong>
+- Presence / people count from the radar (or mic activity as fallback) → occupied / free / ghost.
+- Door UI on the touch display (LVGL): status, current/next booking, check-in, release.
+- Auto-release rule for ghost bookings, with a grace countdown.
+- Backend (FastAPI + SQLite): rooms, bookings, live state; MQTT or HTTP from the board.
+- Web floor map like the slide (occupied / ghost / free) with simulated rooms.</p>
+<p><strong>Strong extras</strong>
+- On-device ML on the NPU: people <em>count</em> (0 / 1 / 2–5 / 6+) instead of just presence, trained in DEEPCRAFT Studio.
+- Voice keyword on the board: "Is this room free?", "Extend", "Release".
+- Room-finder chat (LLM over live state): "quiet room for 3 people until 14:00".
+- Room quality: noise level / air (if sensors present) → "good for studying" tag.
+- Utilisation analytics: ghost-booking rate per room/week, freed hours → "X hours returned to students".</p>
+<p><strong>Lost items (stretch; be honest in the pitch)</strong>
+- Touch flow: "Found something?" → category + photo from phone via QR → listed on the map with the room pin (the circle on the slide).
+- "Left behind?" nudge: when the last person leaves and the session ends, the screen flashes <em>"Check your seat: charger? bottle?"</em>. Cheap, demoable, and it prevents losses.
+- Advanced: with a camera, before/after desk diff. Only if a camera is available and time allows.</p>
+<h2>Architecture</h2>
+<pre><code>[PSOC Edge E84] radar/mic → NPU model → state ──MQTT/HTTP──► [FastAPI + SQLite]
+   └─ LVGL door UI (check-in / release)                        │  booking sim + rules
+                                                               ▼
+                                [Web floor map + room-finder chat]  ◄── simulated rooms
+</code></pre>
+<h2>Day-1 checklist</h2>
+<ul>
+<li>[ ] Which sensors are on the live-lab board? How do we access and flash it remotely?</li>
+<li>[ ] Build and flash a hello-world + Wi-Fi example from ModusToolbox.</li>
+<li>[ ] Get the radar presence example running (Infineon ships presence-detection code examples).</li>
+<li>[ ] Agree on the state JSON schema between board and backend.</li>
+</ul></body></html>

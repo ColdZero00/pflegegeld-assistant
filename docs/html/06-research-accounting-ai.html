@@ -1,0 +1,251 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'><title>Accounting AI research</title><style>body{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;line-height:1.5}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccc;padding:6px 8px;vertical-align:top;font-size:14px}th{background:#f3f3f3}</style></head><body><h1>"AI expert accountant for small businesses (AT / DE / CH)": market and feasibility research</h1>
+<p>Research date: 27.11.2026. Vendor statements are marked <strong>(vendor claim)</strong>. Things I could not confirm are marked <strong>unverified</strong>.</p>
+<h2>1. Verdict in five lines</h2>
+<ol>
+<li>The <strong>bookkeeping automation</strong> part (receipt OCR, auto-posting, bank matching) is already built and sold by every major tool in all three countries. Competing there is not realistic in 48 h.</li>
+<li>The <strong>advisory layer</strong> ("what does the law say about <em>my</em> situation, what should I do, by when, with a citation") is much less served for small businesses. Existing legal/tax AI targets accounting firms, not owners.</li>
+<li>A <strong>single "expert for AT+DE+CH"</strong> is too broad and has legal exposure. A <strong>narrow, rule-based decision tool for one country and one decision</strong> fits the challenge brief and is verifiable.</li>
+<li>Realistic integrations in 48 h: <strong>Lexware Office</strong> (DE, official API + MCP server), <strong>bexio</strong> (CH, API + sandbox), <strong>sevDesk</strong> (DE, API only on a paid tier). <strong>No confirmed open API for Austrian tools</strong> (BMD, RZL, FreeFinance): use file import or synthetic data.</li>
+<li>Legal sources are open and machine-readable for <strong>AT (RIS API)</strong> and <strong>CH (Fedlex SPARQL)</strong>; Germany's official API is still a pilot.</li>
+</ol>
+<h2>2. Tool landscape</h2>
+<h3>Austria</h3>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Role</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>BMD</strong> (Steyr)</td>
+<td>Standard of Austrian tax advisers and mid-sized firms</td>
+<td>&gt;30,000 customers in DACH; direct licence from ~€100/month per user; RKSV, FinanzOnline</td>
+</tr>
+<tr>
+<td><strong>RZL</strong></td>
+<td>Second major adviser platform next to BMD</td>
+<td>Payroll and bookkeeping</td>
+</tr>
+<tr>
+<td><strong>FreeFinance</strong> (Vienna, now part of Visma)</td>
+<td>Cloud tool for EPU / Kleinunternehmer</td>
+<td>From ~€9/month; RKSV cash register, FinanzOnline, BMD/RZL export; AI receipt recognition with OCR credits</td>
+</tr>
+<tr>
+<td>everbill, ProSaldo, alven</td>
+<td>Austrian EPU / SME alternatives</td>
+<td>alven: AI platform, FinanzOnline transmission</td>
+</tr>
+<tr>
+<td><strong>Finmatics</strong> (Vienna)</td>
+<td>AI automation layer on top of BMD / RZL / DATEV / SAP / Agenda</td>
+<td>~1,300 customers; from ~€390; claims to post up to 80 % of incoming invoices automatically <strong>(vendor claim)</strong></td>
+</tr>
+<tr>
+<td>piloq AI, Supercount AI</td>
+<td>AI for tax-adviser firms (posting batches into BMD/DATEV)</td>
+<td>Supercount founded Sept 2025</td>
+</tr>
+<tr>
+<td>sevDesk / Lexware Office</td>
+<td>German tools used in AT</td>
+<td>Per a competitor (everbill): no RKSV and no BMD/RZL export, DATEV only <strong>(competitor claim)</strong></td>
+</tr>
+</tbody>
+</table>
+<h3>Germany</h3>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Role</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>DATEV</strong></td>
+<td>Standard behind almost every tax-adviser office</td>
+<td>Cooperative; cloud + on-premise; Copilot rollout 2026</td>
+</tr>
+<tr>
+<td><strong>sevDesk</strong></td>
+<td>Top-rated cloud tool for freelancers and small firms (FürGründer test winner, grade 1.1)</td>
+<td>REST API only from the "Buchhaltung Pro" plan</td>
+</tr>
+<tr>
+<td><strong>Lexware Office</strong> (ex-lexoffice)</td>
+<td>Grade 1.2 in the same test</td>
+<td>Public REST API + official MCP server</td>
+</tr>
+<tr>
+<td>BuchhaltungsButler, Papierkram, WISO MeinBüro, orgaMAX, Finom, Accountable</td>
+<td>Alternatives</td>
+<td>Accountable markets an "AI tax adviser" for the self-employed</td>
+</tr>
+</tbody>
+</table>
+<h3>Switzerland</h3>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Role</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>bexio</strong></td>
+<td>Market leader for KMU</td>
+<td>&gt;100,000 customers; owned by Mobiliar; price rise of ~20 % in early 2026 reported</td>
+</tr>
+<tr>
+<td><strong>Abacus</strong></td>
+<td>Enterprise / upper mid-market</td>
+<td>&gt;65,000 customers</td>
+</tr>
+<tr>
+<td>KLARA, Banana, CashCtrl, Pfeffersack, MILKEE</td>
+<td>Small-business and cheap options</td>
+<td>Pfeffersack offers AI import from CHF 5/month</td>
+</tr>
+<tr>
+<td>Swiss specifics every tool must handle</td>
+<td>QR-bill, MWST, double-entry duty for companies in the commercial register (Art. 957 OR)</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2>3. How advanced is the AI?</h2>
+<table>
+<thead>
+<tr>
+<th>Capability</th>
+<th>Status</th>
+<th>Examples</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Receipt OCR + field extraction</td>
+<td><strong>Mature, everywhere</strong></td>
+<td>FreeFinance, sevDesk, Lexware, bexio (since 2023), DATEV</td>
+</tr>
+<tr>
+<td>Learning auto-posting (Kontierung)</td>
+<td><strong>Mature</strong></td>
+<td>DATEV Automatisierungsservices, Finmatics, piloq, sevDesk suggestions</td>
+</tr>
+<tr>
+<td>Bank-transaction matching</td>
+<td><strong>Mature</strong></td>
+<td>sevDesk, Lexware, KLARA</td>
+</tr>
+<tr>
+<td>Product support chatbots</td>
+<td><strong>Common</strong></td>
+<td>BMD Fox, DATEV Service-Assistent, sevDesk "Sevi"</td>
+</tr>
+<tr>
+<td>Anomaly / plausibility checks</td>
+<td><strong>Early in products</strong></td>
+<td>BMD (patterns pointing to errors in bookkeeping and payroll)</td>
+</tr>
+<tr>
+<td>Copilot-style assistants inside the product</td>
+<td><strong>Rolling out in 2026</strong></td>
+<td>DATEV Copilot (across all cloud solutions during 2026), bexio personal AI assistant, DATEV objection-letter generator</td>
+</tr>
+<tr>
+<td>Agent access via MCP</td>
+<td><strong>Just arriving</strong></td>
+<td>Lexware Office official MCP (assistant creates <em>draft</em> invoices you approve); third-party MCP servers for bexio and sevDesk</td>
+</tr>
+<tr>
+<td>Legal/tax research AI</td>
+<td><strong>For professionals</strong></td>
+<td>lerraiOS ("Karl Otto"), Stollfuss GenIA-L, NWB NEO, DATEV Copilot + LEXinform plus (licensed)</td>
+</tr>
+<tr>
+<td>"AI tax adviser" for owners</td>
+<td><strong>Exists in DE only (found)</strong></td>
+<td>Accountable (says it is not a licensed Steuerberater, trained on German tax law, offers a guarantee). <strong>I did not find an equivalent for Austria or Switzerland (unverified: absence of evidence)</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Adoption context: Deloitte Austria found only 21 % of surveyed companies use generative AI productively in finance; an Austrian WKO survey says 76 % of the accounting/IT consulting sector use AI in 2026. Many firms use it for single steps, not integrated processes.</p>
+<h2>4. The legal question ("must be an expert on law")</h2>
+<ul>
+<li><strong>Germany:</strong> § 5 StBerG prohibits unauthorised assistance in tax matters; § 6 lists exceptions. A reform bill was before the Bundestag in March 2026. Accountable positions its product as an AI outside the rules for recognised Steuerberater. Whether a given chatbot's output counts as regulated "Hilfeleistung" is a grey area. <strong>Not legal advice; check with a lawyer before any real launch.</strong></li>
+<li><strong>Austria:</strong> Certain activities are reserved to Steuerberater under the WTBG 2017; Buchhalter have broad rights for bookkeeping and related advice.</li>
+<li><strong>Switzerland:</strong> not researched (<strong>unverified</strong>).</li>
+<li>DATEV's own guidance: AI output must be reviewed by a human; professional responsibility stays with the person.</li>
+</ul>
+<p><strong>Practical design rule:</strong> present the tool as <em>information and preparation</em> ("here is what the rule says, here is the source, here is your calculation; confirm with your adviser before filing"), cite every statement, and never submit anything to authorities automatically.</p>
+<h2>5. Integration options (what is feasible in 48 h)</h2>
+<table>
+<thead>
+<tr>
+<th>System</th>
+<th>Access</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lexware Office</td>
+<td>Public REST API, test accounts for partners, <strong>official MCP server</strong></td>
+<td>Easy</td>
+</tr>
+<tr>
+<td>bexio</td>
+<td>REST API, OAuth/PAT, <strong>sandbox (30 days, extendable to 6 months)</strong>, third-party MCP servers</td>
+<td>Easy</td>
+</tr>
+<tr>
+<td>sevDesk</td>
+<td>REST API, token per admin, <strong>only on Buchhaltung Pro</strong>; no official MCP</td>
+<td>Medium (needs a paid account)</td>
+</tr>
+<tr>
+<td>DATEV</td>
+<td>Developer portal, OAuth data services; marketplace onboarding fee €1,500 + VAT; "Rechnungsdatenservice 2.0" retired 31.12.2026</td>
+<td>Not feasible</td>
+</tr>
+<tr>
+<td>BMD / RZL / FreeFinance</td>
+<td><strong>No public API confirmed</strong> (an integration aggregator lists BMD/RZL only as "under observation")</td>
+<td>Use CSV / synthetic data</td>
+</tr>
+</tbody>
+</table>
+<h2>6. Open legal data</h2>
+<ul>
+<li><strong>Austria:</strong> RIS Open Government Data API (v2.6), consolidated federal law, CC BY 4.0.</li>
+<li><strong>Switzerland:</strong> Fedlex SPARQL endpoint; texts as Akoma Ntoso XML; an open-source MCP server for Fedlex exists.</li>
+<li><strong>Germany:</strong> the federal legal-information portal has an open API in pilot (since 2025, completion planned 2028).</li>
+<li><strong>Practical sources for rules in plain language:</strong> USP.gv.at (Austria), WKO pages.</li>
+</ul>
+<h2>7. Regulatory dates that matter</h2>
+<ul>
+<li><strong>Germany e-invoicing:</strong> receiving mandatory since 1.1.2025; issuing mandatory from 1.1.2027 for businesses with prior-year turnover above €800,000; from 1.1.2028 for all B2B.</li>
+<li><strong>Austria Kleinunternehmer (since 2025):</strong> limit <strong>€55,000 gross</strong>; 10 % tolerance (up to €60,500) means VAT liability only starts the following year; above that, all later invoices are taxable from that moment. For flat-rate farms, turnover is assumed at <strong>1.5 × Einheitswert</strong>.</li>
+<li>Austrian e-invoicing obligations: <strong>unverified</strong> (only a WKO event notice found).</li>
+</ul>
+<h2>8. What I'd build instead of "everything"</h2>
+<p>The brief asks for <em>a specific, real task</em> with <em>a verifiable outcome</em>. Three options, narrowest first:</p>
+<p><strong>A. "Kleinunternehmer-Wächter" (Austria).</strong> Input: a list of invoices (CSV or API) and the business type. Output: running turnover vs. €55,000 / €60,500, the exact date VAT liability starts, consequences, options (opt in to VAT, adjust timing), and a ready-to-use invoice wording. Rules are explicit, dated and testable; one citation per statement (RIS / USP). Can connect to Lexware Office or bexio for live data and be extended with a country "rule pack" (DE, CH stubs) to show the DACH idea.</p>
+<p><strong>B. "Beleg-Prüfer".</strong> Upload a receipt → extract fields → deterministic checks (VAT rate, mandatory invoice fields, deductibility rules per country) → verdict with citation. Differentiation is lower because OCR and posting are commodity; value is in the rule checks. Deductibility rules still need to be verified per country.</p>
+<p><strong>C. "E-Rechnung-Bereitschaft" (DE, with AT/CH notes).</strong> Check whether an invoice file is a valid structured e-invoice (XRechnung / ZUGFeRD), explain gaps in plain language, and show the timeline. Timely, verifiable with open validators, but tools such as sevDesk and Lexware Office already support e-invoices.</p>
+<p><strong>Recommendation:</strong> A, possibly with a farm side-line variant (ties to the earlier Carinthia agriculture research: turnover = 1.5 × Einheitswert for flat-rate farms).</p>
+<h2>9. Risks</h2>
+<ul>
+<li>Rules change yearly; keep a "rule pack" with a valid-from date and source link per rule.</li>
+<li>LLM extraction is fine; <strong>LLM-decided tax outcomes are not</strong>. Use code for the decision, the LLM only for reading documents and explaining.</li>
+<li>Do not touch real customer data; demo with synthetic invoices.</li>
+<li>Pricing and market-share numbers come largely from vendor and comparison sites and should not be quoted as facts in the pitch without a second source.</li>
+</ul></body></html>

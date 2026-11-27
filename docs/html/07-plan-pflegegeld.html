@@ -1,0 +1,274 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'><title>Pflegegeld build plan</title><style>body{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;line-height:1.5}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccc;padding:6px 8px;vertical-align:top;font-size:14px}th{background:#f3f3f3}pre{background:#f6f6f6;padding:10px;overflow:auto}</style></head><body><h1>Build plan: Pflegegeld assistant (Challenge 02)</h1>
+<p>Decision: we build the voice-based Pflegegeld assessment-prep assistant. Status of this doc: draft v1, 27.11.2026. Items marked <strong>verify</strong> need a quick check before we rely on them.</p>
+<h2>1. Jury criteria (30 points) and what they mean for us</h2>
+<table>
+<thead>
+<tr>
+<th>Criterion</th>
+<th>Points</th>
+<th>How we score it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Creativity of solution</td>
+<td>10</td>
+<td>Voice interview instead of forms; every answer becomes a "card" with the spoken sentence as proof; live level change on screen</td>
+</tr>
+<tr>
+<td>Quality of user interaction</td>
+<td>10</td>
+<td>Calm, phone-first UI; one question at a time; confirm/correct a card in one tap; typed fallback; big text; German + English</td>
+</tr>
+<tr>
+<td>Problem fit &amp; practical impact</td>
+<td>10</td>
+<td>Real rules (official hours table), a family can use the PDF at the assessment visit; clear € impact</td>
+</tr>
+<tr>
+<td><strong>Project access (gate)</strong></td>
+<td>–</td>
+<td>Jury must be able to run it: README with setup + run steps, or a hosted link. A broken demo costs more than any missing feature</td>
+</tr>
+</tbody>
+</table>
+<p>The old "reliability / human in the loop" criteria are gone from the list, but they still make the product trustworthy and the pitch safer. Keep them, but spend the polish time on <strong>interaction</strong> and <strong>impact</strong>.</p>
+<h2>2. Product scope (MVP, must work live)</h2>
+<ol>
+<li><strong>Start screen</strong>: pick persona (fictional "Frau Huber, 82") or start fresh. Language toggle DE/EN.</li>
+<li><strong>Voice interview</strong>: tap to talk, assistant asks one question at a time (body care, meals, toilet, medication, mobility, night, supervision, dementia).</li>
+<li><strong>Cards</strong>: each answer becomes a card: activity, frequency, minutes, quote of what was said. Buttons: confirm / edit / delete.</li>
+<li><strong>Live total</strong>: rule engine recalculates hours after every confirmed card; shows level, distance to next level, and what it would unlock (24h care subsidy conditions).</li>
+<li><strong>Explanation</strong>: plain-language summary of why the total is what it is, with the rule used for each line.</li>
+<li><strong>Output PDF</strong>: assessment-visit checklist + care diary template + summary of confirmed cards.</li>
+<li><strong>Bonus (only if time)</strong>: appeal letter draft when a decision is lower than the estimate.</li>
+</ol>
+<p>Out of scope: real user accounts, storing health data, submitting anything to authorities, predicting the official result.</p>
+<h2>3. Architecture</h2>
+<pre><code>Browser (React + Vite + TS, mobile-first)
+  ├─ mic -&gt; speech-to-text (browser API now, upgradeable)
+  ├─ cards UI, live total, PDF download
+  └─ text-to-speech for the assistant's questions
+        │ HTTPS/JSON
+FastAPI backend (Python)
+  ├─ /interview/next   -&gt; picks next missing topic from the rule engine; LLM phrases the question
+  ├─ /interview/extract-&gt; LLM turns the answer into typed cards (JSON schema), with the quote
+  ├─ /calculate        -&gt; rule engine (pure code, no LLM), returns hours, level, breakdown
+  ├─ /explain          -&gt; LLM explains the breakdown in plain language
+  └─ /pdf              -&gt; builds checklist + diary
+Rules data: rules/einstv.yaml (activities, minimum values, supplements) + pytest tests
+</code></pre>
+<p><strong>Hard design rules</strong>
+- The LLM never calculates hours or decides a level. It only (a) phrases questions, (b) extracts structured cards from speech, (c) explains results.
+- The next question comes from the rule engine ("which topic is still missing?"), not from LLM improvisation. This keeps the interview short and predictable.
+- Every card stores <code>source_quote</code>; every hour value stores <code>rule_id</code> + source paragraph.
+- Output is an <strong>indicative range</strong>, never "you will get level X".</p>
+<h2>4. Tech choices</h2>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Choice</th>
+<th>Why / alternative</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Frontend</td>
+<td>React + Vite + TypeScript + Tailwind</td>
+<td>Fast to build a polished mobile UI. Fallback: plain HTML + HTMX if nobody knows React</td>
+</tr>
+<tr>
+<td>Backend</td>
+<td>Python 3.11+, FastAPI, Pydantic, <code>uv</code> or <code>venv</code></td>
+<td>Matches the team's Python tooling; Pydantic gives typed card schemas</td>
+</tr>
+<tr>
+<td>LLM</td>
+<td>Claude via the Anthropic API (tool use / JSON schema for extraction)</td>
+<td><strong>verify</strong> we have an API key and credits for 48 h; if the organisers provide another provider, swap behind one <code>llm.py</code> wrapper</td>
+</tr>
+<tr>
+<td>Rule engine</td>
+<td>Plain Python + YAML data + pytest</td>
+<td>Deterministic and testable; this is the part we can prove correct</td>
+</tr>
+<tr>
+<td>Speech-to-text</td>
+<td>MVP: browser <code>SpeechRecognition</code> (de-AT / en). Upgrade: hosted STT or local <code>faster-whisper</code></td>
+<td>Browser API is free and zero setup but Chrome/Edge only and audio goes to the browser vendor. Local Whisper keeps audio on the machine (nice privacy story) but needs CPU/GPU time. <strong>Test German + Carinthian-accent speech early</strong></td>
+</tr>
+<tr>
+<td>Text-to-speech</td>
+<td>MVP: browser <code>speechSynthesis</code> (German voice). Upgrade: a hosted TTS voice</td>
+<td>Browser voices vary by device; test on the demo laptop</td>
+</tr>
+<tr>
+<td>Voice interaction style</td>
+<td><strong>Push-to-talk, turn-based</strong></td>
+<td>Much more robust than full-duplex streaming agents (LiveKit, Pipecat, realtime APIs). Revisit only if everything else is done</td>
+</tr>
+<tr>
+<td>PDF</td>
+<td>WeasyPrint (HTML -&gt; PDF) or ReportLab</td>
+<td>HTML templates are quick to style</td>
+</tr>
+<tr>
+<td>Hosting</td>
+<td>Frontend on Vercel/Netlify, backend on Render/Fly/Railway (<strong>verify</strong> free tiers)</td>
+<td>The jury can try it without installing. Mic needs HTTPS (localhost is fine for local runs)</td>
+</tr>
+<tr>
+<td>Safety net</td>
+<td><code>MOCK_LLM=1</code> mode with canned responses; recorded demo video</td>
+<td>Works without API keys, offline, and if the venue Wi-Fi dies</td>
+</tr>
+</tbody>
+</table>
+<p><strong>What we need to start (checklist)</strong>
+- [ ] One API key for the LLM (+ optional STT/TTS) in a shared password manager, never in git
+- [ ] A laptop with a good microphone for the demo; test the venue noise level
+- [ ] Node 20+, Python 3.11+, Git on every machine
+- [ ] Chrome or Edge on the demo machine (browser speech API)</p>
+<h2>5. GitHub repo: yes</h2>
+<p>One shared repo (monorepo), so everyone sees the same code and the jury gets one link. <strong>verify</strong> whether the organisers want a specific submission method (repo link, zip, etc.).</p>
+<ul>
+<li>Create <code>pflegegeld-assistant</code> (or similar) on GitHub; add the other three as collaborators; make it <strong>public at submission</strong> (or add the jury if private).</li>
+<li>Structure:</li>
+</ul>
+<pre><code>/backend        FastAPI app, llm.py, rules engine, tests
+/rules          einstv.yaml + sources.md (paragraph references)
+/frontend       React app
+/docs           research, plan, pitch notes (our existing docs/)
+/demo           persona data, demo script, backup video
+README.md       what it is, setup, run, env vars, MOCK mode, hosted link
+.env.example    variable names only, no secrets
+</code></pre>
+<ul>
+<li>Workflow: short-lived branches, small PRs or direct pushes to <code>main</code> for docs; <strong>folder ownership</strong> avoids conflicts (see split). Commit often; the last 3 hours are "no new features, only fixes".</li>
+<li><code>.gitignore</code> for <code>.env</code>, <code>node_modules</code>, <code>__pycache__</code>, generated PDFs. Add a LICENSE (MIT).</li>
+<li>README is part of the score (project access): include a 3-command quick start, a "no API key" mock mode, and a link to the hosted demo.</li>
+</ul>
+<h2>6. Work split (adjust to real strengths)</h2>
+<table>
+<thead>
+<tr>
+<th>Person</th>
+<th>Owns</th>
+<th>First deliverable</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A: Domain/rules</td>
+<td><code>/rules</code>, rule engine, tests, demo personas, pitch facts</td>
+<td>Verified activity table + 2-3 test cases that reproduce a level change (e.g. 112h -&gt; 128h)</td>
+</tr>
+<tr>
+<td>B: Backend/LLM</td>
+<td>FastAPI, extraction schema, question phrasing, explanation, mock mode</td>
+<td><code>/extract</code> returns valid cards from 5 sample sentences</td>
+</tr>
+<tr>
+<td>C: Frontend</td>
+<td>Cards UI, live total, flow, mobile layout, PDF button</td>
+<td>Clickable prototype with fake data</td>
+</tr>
+<tr>
+<td>D: Voice + glue</td>
+<td>STT/TTS, deploy, PDF, README, demo video</td>
+<td>Speak a sentence -&gt; text on screen, on the demo laptop</td>
+</tr>
+</tbody>
+</table>
+<p>Vlad, you may want to take the integration/lead role (keeps the contract between frontend and backend stable). Agree on the JSON card schema in hour 1; it is the contract everyone codes against.</p>
+<h2>7. Timeline (relative hours; adapt to the real start/end)</h2>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Hours</th>
+<th>Goal</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gate: validate rules</td>
+<td>H0-3</td>
+<td>Read the regulation (Einstufungsverordnung), list the activities and minimum values, build 2-3 hand-calculated cases. If the mapping cannot be made defensible, we switch to the fallback idea (Kleinunternehmer-Wächter)</td>
+</tr>
+<tr>
+<td>Contract + skeleton</td>
+<td>H1-4</td>
+<td>Repo, card schema, empty FastAPI + React app talking to each other, mock mode</td>
+</tr>
+<tr>
+<td>Core loop</td>
+<td>H4-16</td>
+<td>Voice -&gt; extraction -&gt; cards -&gt; engine -&gt; live total, end to end for ONE persona</td>
+</tr>
+<tr>
+<td>Interaction polish</td>
+<td>H16-28</td>
+<td>Confirm/correct flow, explanation text, DE/EN, errors, mobile look</td>
+</tr>
+<tr>
+<td>Output + deploy</td>
+<td>H24-34</td>
+<td>PDF, hosted demo, README with run steps</td>
+</tr>
+<tr>
+<td>Freeze + rehearse</td>
+<td>H34+</td>
+<td>Feature freeze, record backup video, rehearse the 60-90 s demo 5 times, fix only bugs</td>
+</tr>
+</tbody>
+</table>
+<h2>8. Demo script (60-90 s)</h2>
+<ol>
+<li>Mid-interview start, most cards already filled (persona loaded).</li>
+<li>Assistant asks about night help -&gt; answer by voice -&gt; new card with quote appears.</li>
+<li>User confirms one card, corrects one (human in the loop).</li>
+<li>Live total moves from level 2 to level 3; screen shows what it unlocks and what is still required (income limit, medical confirmation).</li>
+<li>Plain-language explanation, then PDF checklist + diary. Bonus: appeal draft.</li>
+<li>Backup: same flow as a screen recording.</li>
+</ol>
+<h2>9. Risks and mitigations</h2>
+<table>
+<thead>
+<tr>
+<th>Risk</th>
+<th>Mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hour mapping from the regulation is wrong or too vague</td>
+<td>Gate at H0-3; sanity check with a care professional (Hilfswerk, Caritas, AK) by phone; show ranges, not promises</td>
+</tr>
+<tr>
+<td>Speech recognition fails in a noisy hall or with dialect</td>
+<td>Typed fallback always visible; demo uses a headset mic; recorded backup</td>
+</tr>
+<tr>
+<td>API key missing / rate limit / Wi-Fi down</td>
+<td>Mock mode; local fallbacks; key stored once and shared safely</td>
+</tr>
+<tr>
+<td>Jury cannot run it</td>
+<td>Hosted link + README quick start + mock mode; test on a clean machine in the last 4 hours</td>
+</tr>
+<tr>
+<td>Seen as coaching families to inflate their level</td>
+<td>Wording everywhere: "document what really happens"; no suggestions of answers; engine shows only what the person confirmed</td>
+</tr>
+<tr>
+<td>Health data and GDPR</td>
+<td>Fictional personas only in the demo; nothing stored server-side; say so on a slide</td>
+</tr>
+<tr>
+<td>Unverified pitch numbers (recipients, total spend, court win rate, competitors)</td>
+<td>Get a second source for each or drop them from the slides</td>
+</tr>
+</tbody>
+</table></body></html>

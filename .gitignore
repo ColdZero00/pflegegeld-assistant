@@ -1,0 +1,21 @@
+# Large vendor documentation (keep local only)
+Infineon Board Documentaton/
+
+# Secrets and env
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Node
+node_modules/
+dist/
+
+# Generated
+*.pdf.tmp
+.DS_Store

@@ -1,0 +1,91 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'><title>01-challenge-analysis.md</title><style>body{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;line-height:1.55;color:#222}table{border-collapse:collapse;margin:1rem 0}td,th{border:1px solid #ccc;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f3f3f3}code,pre{background:#f6f6f6;padding:2px 4px;border-radius:4px}pre{padding:10px;overflow:auto}</style></head><body><h1>Challenge analysis</h1>
+<h2>Challenge 01 — Infineon: Smart Campus Room Assistant</h2>
+<p><strong>Problem:</strong> students and staff can't find free rooms, ghost bookings (booked but empty) block rooms, and items get lost.
+<strong>Build:</strong> an interactive assistant on the Infineon PSOC™ Edge E84 board.
+<strong>Show:</strong> one practical scenario working end-to-end, demonstrated with the board.
+<strong>Constraints/hints:</strong> live lab with remote hardware; simulated signals are explicitly OK.</p>
+<p>The board: PSOC Edge E84 = Cortex-M55 + Ethos-U55 NPU (edge ML) + Cortex-M33, Wi-Fi/BT, touch display on the eval kit. The AI kit variants usually carry a 60 GHz radar, digital mics, IMU and environmental sensors — <strong>confirm on day 1 exactly what the live-lab board has.</strong> Toolchain: ModusToolbox (C), DEEPCRAFT Studio for ML models, LVGL for the display UI.</p>
+<p><strong>Strengths</strong>
+- Narrow, concrete brief: no time lost choosing a domain.
+- Sponsor track, probably fewer competing teams; a working hardware demo stands out on stage.
+- Strong ML fit: privacy-preserving people counting (radar / audio) on an NPU is exactly the kind of thing Infineon wants to see.
+- "Simulated signals OK" means the backend, dashboard and logic don't depend on the board.</p>
+<p><strong>Risks</strong>
+- Embedded C + ModusToolbox learning curve; flashing and debugging on <em>remote</em> hardware is slow.
+- Board time may be shared or rationed; a broken toolchain on Saturday morning can kill the project.
+- "Lost items" is hard to do well with these sensors.
+- Only one person can realistically work on firmware at a time.</p>
+<h2>Challenge 02 — Uni Klagenfurt: The $15-an-Hour Expert</h2>
+<p><strong>Problem:</strong> someone lacks the expertise for one professional task.
+<strong>Build:</strong> a tool that takes them through <em>The task → Understand → Decide → Done</em>.
+<strong>Judged on:</strong> a specific real task, a clear explanation for a non-expert, support for an informed decision, and a <strong>verifiable outcome shown in the demo</strong>.</p>
+<p><strong>Strengths</strong>
+- Pure software: all 4 can work in parallel from hour 1 and the demo is fully in your control.
+- Fits the team's Python/ML/LLM background directly.
+- Huge freedom: you can pick a domain where one of you has insider knowledge.</p>
+<p><strong>Risks</strong>
+- Open-ended: you can lose 3–5 hours choosing a domain. Timebox it.
+- Probably the most crowded track; "LLM wrapper that explains a PDF" will be everywhere, including the slide's own rental-contract example. You need a sharp niche plus a <strong>deterministic, checkable</strong> result to stand out.
+- Hallucination is the main credibility risk. "Verifiable" means rules, citations and numbers, not just LLM prose.</p>
+<h2>Scoring (my estimate, 1–5, higher is better)</h2>
+<table>
+<thead>
+<tr>
+<th>Criterion</th>
+<th>Weight</th>
+<th>C01 Infineon</th>
+<th>C02 $15/h</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fit with team skills (Python/ML)</td>
+<td>3</td>
+<td>3</td>
+<td>5</td>
+</tr>
+<tr>
+<td>Execution risk in 48h (5 = low risk)</td>
+<td>3</td>
+<td>2</td>
+<td>4</td>
+</tr>
+<tr>
+<td>Parallel work for 4 people</td>
+<td>2</td>
+<td>3</td>
+<td>5</td>
+</tr>
+<tr>
+<td>Differentiation / fewer competitors</td>
+<td>2</td>
+<td>4</td>
+<td>2</td>
+</tr>
+<tr>
+<td>Demo "wow" on stage</td>
+<td>2</td>
+<td>5</td>
+<td>3</td>
+</tr>
+<tr>
+<td>Real-world usefulness</td>
+<td>1</td>
+<td>3</td>
+<td>4</td>
+</tr>
+<tr>
+<td><strong>Weighted total</strong></td>
+<td></td>
+<td><strong>40</strong></td>
+<td><strong>52</strong></td>
+</tr>
+</tbody>
+</table>
+<h2>Recommendation</h2>
+<p><strong>Default to Challenge 02</strong>, <em>unless</em> the answer to this is yes:</p>
+<blockquote>
+<p>Has at least one of Sergei / Pavel / Ibrahim already flashed and debugged an MCU in C (ModusToolbox, STM32CubeIDE, ESP-IDF or similar), <strong>and</strong> can we get guaranteed board time on Friday night?</p>
+</blockquote>
+<p>If yes, Challenge 01 becomes the better bet: a smaller field, a sponsor prize, and a hardware demo that's memorable. Split the work 1 firmware / 1 edge-ML / 2 backend+dashboard, and use simulated signals as the safety net.</p>
+<p>Either way, decide within <strong>2 hours</strong> of kickoff. For C02 that includes picking the domain (vote using <code>03-ideas-challenge-02.md</code>).</p></body></html>
