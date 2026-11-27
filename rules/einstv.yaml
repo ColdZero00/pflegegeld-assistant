@@ -1,0 +1,43 @@
+# DRAFT rule table. NOT yet verified against the official regulation text.
+# Source to check: Einstufungsverordnung zum Bundespflegegeldgesetz (EinstV),
+# BGBl. II Nr. 37/1999, consolidated version on https://www.ris.bka.gv.at
+# Owner: domain/rules person. Every change needs a source paragraph in rules/SOURCES.md.
+meta:
+  version: "0.1-draft"
+  verified: false
+  amounts_valid_from: "2026-01-01"
+  open_questions:
+    - "Hilfsverrichtungen: confirm 10 h each and the 50 h maximum"
+    - "Night help: which activity does it belong to, and does frequency change the hours?"
+    - "Dementia supplement (Erschwerniszuschlag): not modelled yet. Check the current value in the EinstV"
+    - "Level 5 threshold: official table says 'more than 180 h' plus special conditions"
+activities:
+  dressing:          {de: "An- und Auskleiden",            en: "Getting dressed / undressed",  per_day: "2 x 20 min", hours: 20, group: personal}
+  body_care:         {de: "Tägliche Körperpflege",         en: "Daily body care",              per_day: "2 x 25 min", hours: 25, group: personal}
+  meal_prep:         {de: "Zubereitung von Mahlzeiten",    en: "Preparing meals",              per_day: "1 h",        hours: 30, group: personal}
+  eating:            {de: "Einnahme von Mahlzeiten",       en: "Eating",                       per_day: "1 h",        hours: 30, group: personal}
+  toilet:            {de: "Verrichtung der Notdurft",      en: "Using the toilet",             per_day: "4 x 15 min", hours: 30, group: personal}
+  incontinence:      {de: "Reinigung bei Inkontinenz",     en: "Cleaning after incontinence",  per_day: "4 x 10 min", hours: 20, group: personal}
+  medication:        {de: "Einnahme von Medikamenten",     en: "Taking medication",            per_day: "6 min",      hours: 3,  group: personal}
+  moving_inside:     {de: "Mobilitätshilfe im engeren Sinn", en: "Moving inside the home",     per_day: "30 min",     hours: 15, group: personal}
+  shopping:          {de: "Einkaufen",                     en: "Shopping",                     per_day: "fixed",      hours: 10, group: auxiliary}
+  cleaning:          {de: "Reinigung der Wohnung",         en: "Cleaning the home",            per_day: "fixed",      hours: 10, group: auxiliary}
+  laundry:           {de: "Pflege der Wäsche",             en: "Laundry",                      per_day: "fixed",      hours: 10, group: auxiliary}
+  heating:           {de: "Beheizung des Wohnraums",       en: "Heating the home",             per_day: "fixed",      hours: 10, group: auxiliary}
+  mobility_outside:  {de: "Mobilitätshilfe im weiteren Sinn", en: "Help getting around outside", per_day: "fixed",    hours: 10, group: auxiliary}
+group_caps:
+  auxiliary: 50
+levels:   # a level applies when the total is MORE THAN the threshold
+  - {level: 1, more_than_hours: 65,  amount_eur: 206.20}
+  - {level: 2, more_than_hours: 95,  amount_eur: 380.30}
+  - {level: 3, more_than_hours: 120, amount_eur: 592.60}
+  - {level: 4, more_than_hours: 160, amount_eur: 888.50}
+beyond_level_4:
+  more_than_hours: 180
+  note_de: "Stufe 5 und höher sind möglich (besondere Voraussetzungen). Bitte lassen Sie sich beraten."
+  note_en: "Levels 5 and above are possible (special conditions). Please talk to an advisor."
+subsidy_24h:
+  min_level: 3
+  max_eur_per_month: 800
+  conditions_en: "Also requires a need for round-the-clock care (medical confirmation at levels 3 and 4) and a net income of at most 2,500 EUR per month. Check current conditions."
+  conditions_de: "Voraussetzungen u. a.: Bedarf an Betreuung rund um die Uhr (ärztliche Bestätigung bei Stufe 3 und 4) und ein monatliches Nettoeinkommen bis 2.500 EUR. Aktuelle Bedingungen prüfen."

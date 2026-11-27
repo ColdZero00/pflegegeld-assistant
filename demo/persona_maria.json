@@ -1,0 +1,18 @@
+{
+  "label": "Maria K.",
+  "age": 82,
+  "note": "Fictional demo case. The team doc mentions dementia, but the dementia supplement of the regulation is NOT modelled yet: decide before the pitch (either keep the persona without a diagnosis or model the supplement).",
+  "start_cards": [
+    {"id": "c1", "activity_id": "meal_prep",    "source_quote": "Ich koche jeden Tag für sie.",                    "status": "confirmed"},
+    {"id": "c2", "activity_id": "body_care",    "source_quote": "Ich helfe ihr morgens und abends beim Waschen.",   "status": "confirmed"},
+    {"id": "c3", "activity_id": "shopping",     "source_quote": "Den Einkauf erledige ich.",                       "status": "confirmed"},
+    {"id": "c4", "activity_id": "cleaning",     "source_quote": "Die Wohnung putze ich.",                          "status": "confirmed"},
+    {"id": "c5", "activity_id": "laundry",      "source_quote": "Die Wäsche mache ich.",                           "status": "confirmed"},
+    {"id": "c6", "activity_id": "incontinence", "source_quote": "Ich wechsle ihre Wäsche und reinige sie mehrmals täglich.", "status": "confirmed"}
+  ],
+  "script": [
+    {"step": 1, "question_id": "moving",   "answer": "Ja, sie steht nachts dreimal auf und ich muss sie zur Toilette begleiten.", "then_say": ["Eigentlich meistens zweimal.", "Ja, stimmt."], "expect_total_after_confirm": 120, "expect_level_range": 2},
+    {"step": 2, "question_id": "medication", "answer": "Ich gebe ihr morgens und abends die Tabletten.", "then_say": ["Ja."], "expect_total_after_confirm": 123, "expect_level_range": 3},
+    {"step": 3, "question_id": "bad_days", "answer": "Zwei-, dreimal die Woche kann sie sich nicht allein anziehen.", "then_say": ["Ja."], "expect_total_after_confirm": 123, "expect_assessor_note": "dressing"}
+  ]
+}

@@ -11,11 +11,15 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+.pytest_cache/
 
 # Node
 node_modules/
 dist/
 
-# Generated
-*.pdf.tmp
+# Misc
 .DS_Store
+demo/backup*.mp4
+
+# Original lives in docs/team/ (root copy is locked by Word)
+/Pflegegeld_Assistant_MVP.docx

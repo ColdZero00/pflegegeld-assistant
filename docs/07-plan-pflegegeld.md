@@ -59,7 +59,7 @@ Rules data: rules/einstv.yaml (activities, minimum values, supplements) + pytest
 | Speech-to-text | MVP: browser `SpeechRecognition` (de-AT / en). Upgrade: hosted STT or local `faster-whisper` | Browser API is free and zero setup but Chrome/Edge only and audio goes to the browser vendor. Local Whisper keeps audio on the machine (nice privacy story) but needs CPU/GPU time. **Test German + Carinthian-accent speech early** |
 | Text-to-speech | MVP: browser `speechSynthesis` (German voice). Upgrade: a hosted TTS voice | Browser voices vary by device; test on the demo laptop |
 | Voice interaction style | **Push-to-talk, turn-based** | Much more robust than full-duplex streaming agents (LiveKit, Pipecat, realtime APIs). Revisit only if everything else is done |
-| PDF | WeasyPrint (HTML -> PDF) or ReportLab | HTML templates are quick to style |
+| PDF | reportlab (pure Python) | WeasyPrint needs system libraries that are painful on Windows |
 | Hosting | Frontend on Vercel/Netlify, backend on Render/Fly/Railway (**verify** free tiers) | The jury can try it without installing. Mic needs HTTPS (localhost is fine for local runs) |
 | Safety net | `MOCK_LLM=1` mode with canned responses; recorded demo video | Works without API keys, offline, and if the venue Wi-Fi dies |
 

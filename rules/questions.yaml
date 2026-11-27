@@ -1,0 +1,13 @@
+# The 10 guided questions. The rule engine decides which activities are still open;
+# the LLM only phrases / extracts. activity_ids = cards this question can create.
+questions:
+  - {id: dressing,   activity_ids: [dressing],          de: "Braucht Ihre Mutter Hilfe beim An- und Auskleiden?", en: "Does your mother need help getting dressed and undressed?"}
+  - {id: body_care,  activity_ids: [body_care],         de: "Braucht sie Hilfe beim Waschen, Duschen oder Zähneputzen?", en: "Does she need help washing, showering or brushing teeth?"}
+  - {id: meal_prep,  activity_ids: [meal_prep],        de: "Wer bereitet ihre Mahlzeiten zu?", en: "Who prepares her meals?"}
+  - {id: eating,     activity_ids: [eating],           de: "Braucht sie Hilfe beim Essen, zum Beispiel Schneiden oder Anreichen?", en: "Does she need help with eating, such as cutting food or being fed?"}
+  - {id: toilet,     activity_ids: [toilet],           de: "Braucht sie Hilfe beim Toilettengang?", en: "Does she need help using the toilet?"}
+  - {id: incontinence, activity_ids: [incontinence],   de: "Gibt es Inkontinenz, bei der Sie sie reinigen oder die Wäsche wechseln müssen?", en: "Is there incontinence that you have to clean up or change clothes for?"}
+  - {id: medication, activity_ids: [medication],       de: "Wer kümmert sich um ihre Medikamente?", en: "Who takes care of her medication?"}
+  - {id: moving,     activity_ids: [moving_inside],    de: "Braucht Ihre Mutter Hilfe, sich in der Wohnung zu bewegen, auch nachts?", en: "Does your mother need help moving around the home, including at night?"}
+  - {id: household,  activity_ids: [shopping, cleaning, laundry, heating, mobility_outside], de: "Welche Haushaltstätigkeiten übernehmen Sie: Einkaufen, Putzen, Wäsche, Heizen, Begleitung außer Haus?", en: "Which household tasks do you handle: shopping, cleaning, laundry, heating, going out together?"}
+  - {id: bad_days,   activity_ids: [],                 de: "Gibt es schlechte Tage, an denen mehr Hilfe nötig ist?", en: "Are there bad days when more help is needed?"}
