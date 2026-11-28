@@ -66,3 +66,33 @@ invented).
 lists the ones that needed the big model) into the matching entry, or add an entry; then run the
 evaluation script. Next step for reworded answers: a small multilingual embedding model
 (for example multilingual-e5-small, about 120 MB) for meaning-based matching against the bank.
+
+## Implications from earlier answers (`backend/app/implications.py`)
+
+When earlier answers make an answer obvious, the question states the assumption and asks to
+confirm it: after "he cannot move around the home / wheelchair", the household question becomes
+"Da Ihr Vater sich in der Wohnung nicht allein fortbewegen kann, nehme ich an, dass jemand anderes
+regelmäßig einkauft, putzt, die Wäsche macht und zum Arzt begleitet. Stimmt das so, oder macht er
+davon noch etwas selbst?". A plain "Ja, genau" records it at once (engine `implication`); anything
+else goes through the usual tiers with the assumption as context. Inside one activity, obvious
+parts are completed (someone who must be fed cannot cook). All models also get a short summary of
+the earlier answers (`earlier_answers`, no quotes or names), so "as I said, he can't" is read in context.
+
+## End-to-end test with invented people (`demo/eval_cases.yaml`, `scripts/eval_cases.py`)
+
+15 fictional people with a profile and the answers they would give, covering every level and the
+borders: 63 h (just below level 1), 68 h, exactly 95 h (still level 1), 98 h, 123 h, 143 h (dementia
+supplement), the same person without a diagnosis (98 h), 163 h, more than 180 h, occasional and
+weekly help (not counted), help out of habit (not a need), minor help, German and English, about
+oneself and about a relative. Each case has gold facts; their hours give the target level.
+
+    python scripts/eval_cases.py --oracle          # gold facts instead of a model: checks cases and runner (seconds)
+    python scripts/eval_cases.py                   # the configured engine (fast path + big model)
+    python scripts/eval_cases.py --no-fast         # big model only, for comparison
+    python scripts/eval_cases.py --case c11 --verbose   # one case, every question and answer
+
+The runner sends the answers as text turns (no screen, no voice), answers follow-ups from the case,
+confirms both sections and compares the estimate: level right, hours within 15 h of gold, the
+engines used, and every activity where the recorded ability differs from gold. Reports go to
+`logs/eval/report-*.json`, the session logs of the run to `logs/eval/<time>/`. With Qwen 8B locally,
+all 15 cases take roughly 20–40 minutes; start with a few cases.

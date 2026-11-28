@@ -21,7 +21,7 @@ from pydantic import Field, ValidationError
 from . import assessment, debug_log
 from .assessment_models import Command, Facts, Localized, Model, SessionSnapshot, Subject
 from .config import settings
-from . import chat_providers, fast_path, session_log
+from . import chat_providers, fast_path, implications, session_log
 from .privacy_guard import PrivacyBlocked, mask_local, sanitize_for_external
 from .subject import RELATIONS, Subject as _SubjectModel, classify as classify_subject, describe, is_self, \
     normalize, relations_in, same_person, source_for
@@ -140,6 +140,12 @@ without frequency, kinds of help or subtasks.
 For an activity where help is needed, the assessor needs only: the kind of help
 (physical help, reminders/guidance, or someone nearby for safety), how often, and
 why it is difficult.
+USE EARLIER ANSWERS: CONTEXT.earlier_answers summarises the other activities.
+Read short or vague replies in that light: someone who cannot move around the home
+cannot go shopping alone; someone who must be fed cannot prepare meals; "as I said,
+he cannot do it" refers to the whole activity (ability dependent, hands-on help).
+If CONTEXT.implied_by_earlier_answers is set, the question asked the person to
+confirm that assumption: a yes confirms it; record only the exceptions they name.
 JUDGE HELP LIKE AN ASSESSOR: what counts is the help that is NECESSARY for the
 activity as a whole, not every small favour. Help with one minor part (drying
 the back after showering, one tricky button, opening a jar) is ability partial
@@ -342,9 +348,11 @@ _FOLLOW_UPS_OTHER = {
 
 
 def current_question(snapshot: SessionSnapshot) -> str:
-    """The server's active question or its single pending clarification."""
-    return (snapshot.active_prompt.model_dump()[snapshot.lang] if snapshot.active_prompt else
-            assessment.prompt_for(snapshot.question_id, snapshot.subject, snapshot.lang))
+    """The server's active question or its single pending clarification. When earlier answers make
+    the answer obvious, the main question states the assumption and asks to confirm it."""
+    if snapshot.active_prompt:
+        return snapshot.active_prompt.model_dump()[snapshot.lang]
+    return implications.prompt(snapshot) or assessment.prompt_for(snapshot.question_id, snapshot.subject, snapshot.lang)
 
 
 def next_observation(snapshot: SessionSnapshot) -> dict[str, str] | None:
@@ -675,7 +683,9 @@ def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
                "next_observation": next_observation(snapshot),
                "plain_explanation": plain_explanation(snapshot),
                "next_topic_if_complete": _next_topic(snapshot),
-               "known_facts": safe_known}
+               "known_facts": safe_known,
+               "earlier_answers": implications.summary(snapshot),
+               "implied_by_earlier_answers": (lambda found: found.hint if found else None)(implications.for_question(snapshot))}
     tool = {
         "name": "record_interview_turn",
         "description": "Extract supported observations from the answer. The server controls all questions and transitions.",
@@ -742,6 +752,21 @@ _WORDS = {
     "en": set("the and is not you your it a an of to with for on that this be are can very well then if "
               "already how what we i thank thanks sounds".split()),
 }
+
+
+# Someone else does it, but not because of health ("out of habit"): not a care need, no helper check.
+_NO_NEED = re.compile(
+    r"(?:brauche|braucht|brauchen)\s+(?:eigentlich\s+)?keine\s+hilfe|könnte\s+(?:es|das)\s+(?:auch\s+)?selbst|"
+    r"aus\s+gewohnheit|(?:war|ist)\s+schon\s+immer\s+so|(?:immer\s+)?so\s+aufgeteilt|macht\s+(?:es|das)\s+(?:einfach\s+)?gern|"
+    r"(?:don'?t|doesn'?t)\s+(?:really\s+)?need\s+(?:any\s+)?help|could\s+do\s+it\s+(?:my|him|her)self|out\s+of\s+habit|"
+    r"always\s+been\s+(?:like\s+)?that|(?:likes|enjoys)\s+doing\s+it", re.IGNORECASE)
+
+
+# Warm sentences must not read like a form or repeat what was noted.
+_TECHNICAL = re.compile(
+    r"\b(?:dependent|independent|partial|abhängig|unselbstständig|selbstständig|teilweise)\b|note (?:this|that) as|"
+    r"notiere (?:das|dies) als|with your input|requires assistance|relies on|is noted as|wird als|as (?:dependent|partial)|"
+    r"\bfacts?\b|\bfield\b|\bcategory\b", re.IGNORECASE)
 
 
 def _in_language(text: str, lang: str) -> bool:
@@ -923,7 +948,9 @@ class Conversation:
             # big model is needed.
             local_text = mask_local(req.text)
             previous_answer = snapshot.answers.get(snapshot.question_id)
-            fast = fast_path.rules(snapshot, local_text) or fast_path.bank(snapshot, local_text) or fast_path.fast_model(
+            implied = implications.confirmed(snapshot, local_text)
+            fast = (fast_path.FastResult("implication", "save", implied, "") if implied else None) \
+                or fast_path.rules(snapshot, local_text) or fast_path.bank(snapshot, local_text) or fast_path.fast_model(
                 snapshot, local_text, previous_answer.facts if previous_answer else None)
             if fast:
                 safe_text = local_text if not settings.is_external("chat") else sanitize_for("chat", req.text)
@@ -950,7 +977,7 @@ class Conversation:
                 quote = (previous.facts.source_quote + "\n" + safe_text)[:4000]
             # Null means "not mentioned", including full-schema model output.
             # It must not erase supported facts from the first answer.
-            facts = Facts.model_validate(result.facts.model_dump(exclude_none=True))
+            facts = implications.complete(snapshot.question_id, Facts.model_validate(result.facts.model_dump(exclude_none=True)))
             # A diagnosis is only recorded when the person talks about one; models like to fill in
             # "no", which would silently skip the dementia question and its supplement.
             asked_finding = bool(snapshot.missing_fields) and snapshot.missing_fields[0] == "diagnosed_dementia"
@@ -959,8 +986,9 @@ class Conversation:
                 debug_log.note(dropped_fact="diagnosed_dementia")
                 facts = facts.model_copy(update={"diagnosed_dementia": None})
             facts = facts.model_copy(update={"source_quote": quote, "source": source})
+            # "Does X do it for you?" is not needed when the person says it is habit, not a need.
             helper = (_helper_mentioned(safe_text, snapshot.subject)
-                      if assessment._implied(facts).ability == "independent" else None)
+                      if assessment._implied(facts).ability == "independent" and not _NO_NEED.search(safe_text) else None)
             subject_ambiguous = result.action == "check_subject"
             if subject_ambiguous:
                 mentioned = next(iter(relations_in(safe_text)), None) if is_self(snapshot.subject) else None
@@ -1014,6 +1042,9 @@ class Conversation:
                 reply = _join(explanation, reply)
         answer = after.answers.get(before.question_id)
         bridge = _skip_bridge(before.lang) if answer and answer.status == "unknown" else result.bridge
+        if bridge and _TECHNICAL.search(bridge):
+            debug_log.note(bridge_dropped="technical_or_recap")
+            bridge = ""
         if settings.warm_replies and bridge and "?" not in bridge and _in_language(bridge, before.lang):
             reply = _join(bridge, reply)
         elif bridge and not _in_language(bridge, before.lang):

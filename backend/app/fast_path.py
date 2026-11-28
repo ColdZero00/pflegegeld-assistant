@@ -40,7 +40,16 @@ _HELP_WORDS = re.compile(
     r"help|remind|need|sometimes|\bbut\b|\bonly\b|except|difficult|hard|can'?t|cannot|struggl|fall|forget|"
     r"daughter|\bson\b|husband|wife|"
     # Past or changed abilities ("used to", "früher") mean the opposite of managing now.
-    r"used to|anymore|any more|früher|damals|konnte|war mal|nicht mehr|seit (?:kurzem|einiger)|lately|recently", re.IGNORECASE)
+    r"used to|anymore|any more|früher|damals|konnte|war mal|nicht mehr|seit (?:kurzem|einiger)|lately|recently|"
+    # Contracted negations and incontinence aids never mean "manages alone".
+    r"n't\b|\bnot\b|\bnever\b|windel|einlage|inkontinen|diaper|nappy|pads?\b|incontinen", re.IGNORECASE)
+# "As I said, he cannot do it himself" / "Someone needs to do it for him": the whole activity is done by others.
+_CANNOT_AT_ALL = re.compile(
+    r"(?:can'?t|cannot|kann|schafft)\s+(?:es\s+|das\s+)?(?:gar\s+)?(?:nicht|nichts|do\s+(?:it|that|anything))"
+    r"(?:\s+mehr)?\s+(?:selbst|allein|(?:by\s+)?(?:him|her|my)self|on\s+(?:his|her|my)\s+own)|"
+    r"(?:someone|somebody|jemand)\s+(?:needs?\s+to|has\s+to|must|muss)\s+(?:do\s+it|das|es)(?:\s+(?:für|for)\s+(?:ihn|sie|mich|him|her|me))?(?:\s+(?:machen|tun|übernehmen))?|"
+    r"(?:i|we|ich|wir)\s+(?:do|does|mache|machen)\s+(?:it|everything|that|alles|das)\s+(?:for|für)\s+(?:him|her|ihn|sie)|"
+    r"(?:gar\s+nichts|nothing)\s+(?:mehr\s+)?(?:selbst|allein|(?:him|her)self|on\s+(?:his|her)\s+own)", re.IGNORECASE)
 # When the interview is about someone else, "I" in the answer is usually the helper.
 _HELPER_SELF = re.compile(r"\bich\b|\bwir\b|\bi\b|\bme\b|\bwe\b", re.IGNORECASE)
 _INDEPENDENT = re.compile(
@@ -58,6 +67,20 @@ _FREQUENCY = {
     "occasional": re.compile(r"manchmal|ab und zu|gelegentlich|selten|hin und wieder|sometimes|now and then|"
                              r"occasionally|rarely|once in a while", re.IGNORECASE),
 }
+
+
+_STRONG = re.compile(r"\b(?:allein|alleine|ohne hilfe|kein problem|problemlos|keine hilfe|alone|on (?:her|his|my) own|"
+                     r"without (?:any )?help|no problem|no help)\b", re.IGNORECASE)
+_SUBJECT = re.compile(r"\b(?:er|sie|ich|he|she|i|they|mein\w*|my|das|it)\b", re.IGNORECASE)
+
+
+def _independent(text: str) -> bool:
+    """Clearly says "manages alone". A bare "himself/selbst" needs a subject (garbled transcripts)."""
+    if not _INDEPENDENT.search(text):
+        return False
+    return bool(_STRONG.search(text)) or bool(re.search(
+        r"\b(?:er|sie|ich|he|she|i|they)\b.{0,40}\b(?:selbst|selber|selbstständig|selbständig|himself|herself|myself|"
+        r"by (?:her|him|my)self|independent(?:ly)?)\b", text, re.IGNORECASE))
 
 
 def _words(text: str) -> int:
@@ -79,8 +102,11 @@ def rules(snapshot: SessionSnapshot, text: str) -> FastResult | None:
         found = [name for name, pattern in _FREQUENCY.items() if pattern.search(text)]
         if len(found) == 1:
             return FastResult("rules", "save", Facts(frequency=found[0]), _bridge("help", snapshot))
+    if focus in ("ability", "help_type") and _words(text) <= 18 and _CANNOT_AT_ALL.search(text) \
+            and not re.search(r"\b(?:aber|außer|nur|but|except|only|sometimes|manchmal)\b", text, re.IGNORECASE):
+        return FastResult("rules", "save", Facts(ability="dependent", physical_help=True), _bridge("help", snapshot))
     helper_named = not is_self(snapshot.subject) and _HELPER_SELF.search(text)
-    if focus == "ability" and _words(text) <= 18 and _INDEPENDENT.search(text) and not _HELP_WORDS.search(text) \
+    if focus == "ability" and _words(text) <= 18 and _independent(text) and not _HELP_WORDS.search(text) \
             and not helper_named and not relations_in(text) and not re.search(r"\bnicht\b|\bnot\b|\bno\b(?! problem| help)", text, re.IGNORECASE):
         return FastResult("rules", "save", Facts(ability="independent"), _bridge("independent", snapshot))
     return None
@@ -131,6 +157,7 @@ _SCHEMA = {
 _PROMPT = """You fill a tiny form from ONE answer in an Austrian care-allowance interview.
 Activity: {activity}. Question asked: {asked}
 The answer describes {who}. Known so far: {known}
+Earlier activities: {earlier}{implied}
 Rules: judge like an assessor. independent = manages alone. partial = needs help with some
 parts or sometimes (minor help with one small part is partial). dependent = someone must do
 most of it. Help given only out of habit is not a need. Use not_said for anything the answer
@@ -154,8 +181,11 @@ def fast_model(snapshot: SessionSnapshot, text: str, known: Facts | None) -> Fas
     known_text = json.dumps(known.model_dump(exclude_none=True, exclude={"source_quote", "source"}), ensure_ascii=False) if known else "{}"
     shots = "\n".join(f"- \"{example.text}\" -> {_as_form(example.facts)}"
                       for example in answer_bank.examples(snapshot, text)) or "- (none)"
+    from . import implications
+    implied = implications.for_question(snapshot)
     prompt = _PROMPT.format(activity=question.label.en, asked=asked, who=who, known=known_text, answer=text[:1500],
-                            examples=shots)
+                            examples=shots, earlier=json.dumps(implications.summary(snapshot), ensure_ascii=False),
+                            implied=f"\nAssumed from earlier answers (the question asked to confirm it): {implied.hint}" if implied else "")
     base = settings.local_llm_base_url.rstrip("/").removesuffix("/v1")
     try:
         with debug_log.step("fast_model"), httpx.Client(timeout=settings.fast_llm_timeout_seconds) as client:

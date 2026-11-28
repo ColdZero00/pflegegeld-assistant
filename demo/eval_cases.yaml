@@ -1,0 +1,352 @@
+# 15 invented people for end-to-end tests of the interview engine (scripts/eval_cases.py).
+# All names, stories and answers are fictional.
+#
+# Each case has a short profile, the answers the person gives (main answer per activity and the
+# answers to possible follow-ups), and the facts an assessor would note ("gold"). The level the
+# gold facts produce is the target; the runner checks that the gold really gives that level and
+# then plays the interview through the engine and compares its result.
+#
+# Hours used (rules/einstv.yaml): dressing 20, body care 25, medication 3, toilet 30,
+# incontinence 20, preparing meals 30, eating 30, moving at home 15, household parts 10 each
+# (shopping, cleaning, laundry, heating, going out; max 50), dementia supplement 45.
+# Levels: more than 65 h = 1, 95 = 2, 120 = 3, 160 = 4; more than 180 h = "4+" (5-7 need extra conditions).
+#
+# followups: answers if the engine asks for that item (help_type, frequency, reason,
+#   diagnosed_dementia, ability). confirm: answer when the question states an assumption.
+# defaults: follow-up answers for every activity of the case unless the activity has its own.
+
+cases:
+  - id: c01
+    title: Peter, 71, lives alone, fit apart from his knee
+    target_level: 0
+    lang: en
+    subject: self
+    subject_answer: "It's about me."
+    profile: Retired teacher, knee replacement two years ago. Does everything himself; his neighbour carries the big weekly shopping.
+    defaults: {frequency: "Once a week.", reason: "My knee hurts when I carry heavy bags.", diagnosed_dementia: "No."}
+    answers:
+      dressing: {say: "I get dressed on my own, no problem.", gold: {ability: independent}}
+      body_care: {say: "I shower by myself, that's fine.", gold: {ability: independent}}
+      medication: {say: "I take my blood pressure tablet myself every morning.", gold: {ability: independent}}
+      toilet: {say: "No problems at all with the toilet.", gold: {ability: independent}}
+      meal_prep: {say: "I cook for myself, I enjoy it.", gold: {ability: independent}}
+      moving_inside: {say: "I walk around the flat without any help.", gold: {ability: independent}}
+      shopping: {say: "I clean and do my laundry myself, but my neighbour does the big shopping for me once a week because I can't carry the bags.",
+                 followups: {help_type: "He carries everything for me."},
+                 gold: {ability: partial, physical_help: true, frequency: weekly, tasks: {obtain_necessities: dependent}}}
+      supervision: {say: "I can stay alone without any problem.", gold: {ability: independent, diagnosed_dementia: false}}
+
+  - id: c02
+    title: Ingrid, 78, arthritis in both hands
+    target_level: 0
+    lang: de
+    subject: self
+    subject_answer: "Über mich."
+    profile: Lebt allein, starke Arthrose in den Fingern. Knöpfe und das Herrichten der Tabletten schafft sie nicht, die Tochter kommt jeden Morgen kurz vorbei und am Wochenende zum Einkaufen und Putzen.
+    defaults: {frequency: "Jeden Tag.", reason: "Wegen der Arthrose in den Fingern.", diagnosed_dementia: "Nein."}
+    answers:
+      dressing: {say: "Die Knöpfe und den BH schaffe ich nicht mehr, da hilft mir meine Tochter jeden Morgen.",
+                 gold: {ability: partial, physical_help: true, frequency: daily}}
+      body_care: {say: "Waschen und duschen geht allein.", gold: {ability: independent}}
+      medication: {say: "Die Tabletten richtet mir meine Tochter in der Wochenbox her, nehmen kann ich sie selbst. Das Herausdrücken schaffe ich nicht.",
+                   gold: {ability: partial, physical_help: true, frequency: daily, tasks: {organise_medication: dependent}}}
+      toilet: {say: "Auf die Toilette gehe ich allein.", gold: {ability: independent}}
+      meal_prep: {say: "Kochen geht noch, langsam, aber es geht.", gold: {ability: independent}}
+      moving_inside: {say: "In der Wohnung gehe ich ohne Hilfe.", gold: {ability: independent}}
+      shopping: {say: "Einkaufen und Putzen macht meine Tochter am Wochenende, die Wäsche mache ich noch selbst.",
+                 followups: {frequency: "Einmal in der Woche."},
+                 gold: {ability: partial, physical_help: true, frequency: weekly, tasks: {obtain_necessities: dependent, clean_home: dependent}}}
+      supervision: {say: "Allein bleiben ist kein Problem.", gold: {ability: independent, diagnosed_dementia: false}}
+
+  - id: c03
+    title: Hans, 84, the user's father – just below level 1 (63 h)
+    target_level: 0
+    lang: en
+    subject: father
+    subject_answer: "I'm asking about my father."
+    profile: Widower, after a stroke his left hand is weak. His son helps him dress every morning, reminds him of his tablets and does the household weekly. He walks alone with a stick.
+    defaults: {frequency: "Every day.", reason: "Since the stroke his left hand is weak.", diagnosed_dementia: "No, nothing like that."}
+    answers:
+      dressing: {say: "I help him get dressed every morning, he can't do buttons and his trousers with one hand.",
+                 gold: {ability: partial, physical_help: true, frequency: daily}}
+      body_care: {say: "He washes himself, he takes his time but he manages.", gold: {ability: independent}}
+      medication: {say: "He forgets his tablets, so I remind him every morning and evening.",
+                   gold: {ability: partial, guidance: true, frequency: daily}}
+      toilet: {say: "He manages the toilet on his own.", gold: {ability: independent}}
+      meal_prep: {say: "He makes his own simple meals, sandwiches and soup.", gold: {ability: independent}}
+      moving_inside: {say: "He walks around the house on his own with a stick.", gold: {ability: independent, aids: stick}}
+      shopping: {say: "I do his shopping, cleaning, laundry and I bring the firewood for the stove, once a week.",
+                 followups: {frequency: "Once a week."},
+                 gold: {ability: dependent, physical_help: true, frequency: weekly,
+                        tasks: {obtain_necessities: dependent, clean_home: dependent, laundry: dependent, heating: dependent}}}
+      supervision: {say: "He can stay alone, he calls me if something is wrong.", gold: {ability: independent, diagnosed_dementia: false}}
+
+  - id: c04
+    title: Rosa, 82, the user's mother – just above level 1 (68 h)
+    target_level: 1
+    lang: de
+    subject: mother
+    subject_answer: "Es geht um meine Mutter."
+    profile: Herzschwäche, wird schnell müde und schwindelig. Die Tochter hilft beim Duschen und Anziehen, erinnert an die Tabletten und macht Einkauf und Putzen.
+    defaults: {frequency: "Jeden Tag.", reason: "Sie hat eine Herzschwäche und ihr wird schnell schwindelig.", diagnosed_dementia: "Nein."}
+    answers:
+      dressing: {say: "Beim Anziehen helfe ich ihr jeden Morgen, Strümpfe und Schuhe schafft sie nicht.",
+                 gold: {ability: partial, physical_help: true, frequency: daily}}
+      body_care: {say: "Beim Duschen muss ich ihr helfen, allein ist ihr das zu anstrengend und gefährlich.",
+                  gold: {ability: partial, physical_help: true, frequency: daily}}
+      medication: {say: "Ich muss sie an die Tabletten erinnern, jeden Tag.", gold: {ability: partial, guidance: true, frequency: daily}}
+      toilet: {say: "Auf die Toilette geht sie allein.", gold: {ability: independent}}
+      meal_prep: {say: "Kleine Mahlzeiten macht sie sich noch selbst.", gold: {ability: independent}}
+      moving_inside: {say: "In der Wohnung geht sie allein, langsam.", gold: {ability: independent}}
+      shopping: {say: "Einkaufen und Putzen mache ich für sie, die Wäsche schafft sie noch.",
+                 followups: {frequency: "Jede Woche."},
+                 gold: {ability: partial, physical_help: true, frequency: weekly, tasks: {obtain_necessities: dependent, clean_home: dependent}}}
+      supervision: {say: "Sie kann gut allein bleiben.", gold: {ability: independent, diagnosed_dementia: false}}
+
+  - id: c05
+    title: Walter, 80, the user's husband – exactly 95 h (still level 1)
+    target_level: 1
+    lang: de
+    subject: husband
+    subject_answer: "Um meinen Mann."
+    profile: Parkinson, zittert stark. Die Frau zieht ihn an, hilft beim Waschen und kocht; Einkaufen und Putzen übernimmt sie. Tabletten nimmt er selbst mit einer Erinnerung durch die Uhr.
+    defaults: {frequency: "Jeden Tag.", reason: "Er hat Parkinson und zittert stark.", diagnosed_dementia: "Nein."}
+    answers:
+      dressing: {say: "Ich muss ihn jeden Morgen anziehen, mit dem Zittern geht das nicht.", gold: {ability: dependent, physical_help: true, frequency: daily}}
+      body_care: {say: "Beim Waschen helfe ich ihm jeden Tag.", gold: {ability: partial, physical_help: true, frequency: daily}}
+      medication: {say: "Die Tabletten nimmt er selbst, seine Uhr erinnert ihn.", gold: {ability: independent}}
+      toilet: {say: "Die Toilette schafft er allein.", gold: {ability: independent}}
+      meal_prep: {say: "Kochen kann er nicht mehr, das mache ich. Essen kann er selbst, mit dem großen Löffel.",
+                  gold: {ability: partial, physical_help: true, frequency: daily, tasks: {prepare_meal: dependent, eat_meal: independent}}}
+      moving_inside: {say: "In der Wohnung geht er allein.", gold: {ability: independent}}
+      shopping: {say: "Einkaufen und Putzen mache ich für ihn, die Wäsche machen wir zusammen wie immer.",
+                 followups: {frequency: "Jede Woche."},
+                 gold: {ability: partial, physical_help: true, frequency: weekly, tasks: {obtain_necessities: dependent, clean_home: dependent}}}
+      supervision: {say: "Allein bleiben kann er.", gold: {ability: independent, diagnosed_dementia: false}}
+
+  - id: c06
+    title: Margaret, 76, MS – just above level 2 (98 h)
+    target_level: 2
+    lang: en
+    subject: self
+    subject_answer: "About me."
+    profile: Multiple sclerosis, tired and weak legs. Carers help with dressing and showering, her son cooks and does shopping and cleaning.
+    defaults: {frequency: "Every day.", reason: "Because of my MS I'm very weak and tired.", diagnosed_dementia: "No."}
+    answers:
+      dressing: {say: "The carer helps me get dressed every morning, I can't manage trousers and shoes.", gold: {ability: partial, physical_help: true, frequency: daily}}
+      body_care: {say: "I need help to shower, the carer comes every day.", gold: {ability: partial, physical_help: true, frequency: daily}}
+      medication: {say: "My son sorts my tablets into a weekly box, I take them myself.",
+                   gold: {ability: partial, physical_help: true, frequency: daily, tasks: {organise_medication: dependent}}}
+      toilet: {say: "I can use the toilet on my own.", gold: {ability: independent}}
+      meal_prep: {say: "I can't cook anymore, my son cooks for me, but I can eat by myself.",
+                  gold: {ability: partial, physical_help: true, frequency: daily, tasks: {prepare_meal: dependent, eat_meal: independent}}}
+      moving_inside: {say: "I get around the flat with my walker, alone.", gold: {ability: independent, aids: walker}}
+      shopping: {say: "My son does my shopping and cleaning, the laundry I still manage.",
+                 followups: {frequency: "Every week."},
+                 gold: {ability: partial, physical_help: true, frequency: weekly, tasks: {obtain_necessities: dependent, clean_home: dependent}}}
+      supervision: {say: "I can stay alone.", gold: {ability: independent, diagnosed_dementia: false}}
+
+  - id: c07
+    title: Erna, 86, the user's mother – Alzheimer diagnosed (143 h, level 3)
+    target_level: 3
+    lang: de
+    subject: mother
+    subject_answer: "Meine Mutter."
+    profile: Alzheimer seit drei Jahren, körperlich noch fit. Vergisst sich zu waschen, zu essen und die Tabletten; verirrt sich, lässt den Herd an. Die Tochter kocht und macht den ganzen Haushalt bis auf das Heizen (Fernwärme).
+    defaults: {frequency: "Jeden Tag.", reason: "Sie hat Alzheimer und vergisst alles.", diagnosed_dementia: "Ja, der Neurologe hat vor drei Jahren Alzheimer festgestellt."}
+    answers:
+      dressing: {say: "Anziehen kann sie sich selbst, das klappt noch.", gold: {ability: independent}}
+      body_care: {say: "Sie vergisst sich zu waschen, ich muss sie jeden Tag daran erinnern und dabei anleiten.", gold: {ability: partial, guidance: true, frequency: daily}}
+      medication: {say: "Ich gebe ihr die Tabletten und schaue, dass sie sie wirklich nimmt.", gold: {ability: dependent, physical_help: true, supervision: true, frequency: daily}}
+      toilet: {say: "Auf die Toilette geht sie allein.", gold: {ability: independent}}
+      meal_prep: {say: "Ich koche für sie, sonst lässt sie den Herd an. Essen tut sie selbst.",
+                  gold: {ability: partial, physical_help: true, frequency: daily, tasks: {prepare_meal: dependent, eat_meal: independent}}}
+      moving_inside: {say: "Laufen kann sie gut allein.", gold: {ability: independent}}
+      shopping: {say: "Einkaufen, Putzen, Wäsche mache ich, und zum Arzt begleite ich sie. Geheizt wird mit Fernwärme, da muss niemand was machen.",
+                 followups: {frequency: "Jede Woche."},
+                 gold: {ability: dependent, physical_help: true, frequency: weekly,
+                        tasks: {obtain_necessities: dependent, clean_home: dependent, laundry: dependent, go_outside: dependent}}}
+      supervision: {say: "Allein bleiben geht nicht mehr, sie verirrt sich und vergisst den Herd.",
+                    gold: {ability: dependent, supervision: true, frequency: daily, diagnosed_dementia: true}}
+
+  - id: c08
+    title: Dorothy, 85, the user's mother – same needs as c07 but no diagnosis (98 h, level 2)
+    target_level: 2
+    lang: en
+    subject: mother
+    subject_answer: "It's about my mother."
+    profile: Very forgetful but never seen a doctor about it. Same daily help as Erna.
+    defaults: {frequency: "Every day.", reason: "She is very forgetful.", diagnosed_dementia: "No, she has never been diagnosed."}
+    answers:
+      dressing: {say: "She can still dress herself.", gold: {ability: independent}}
+      body_care: {say: "She forgets to wash, I have to remind her and guide her every day.", gold: {ability: partial, guidance: true, frequency: daily}}
+      medication: {say: "I give her the tablets and make sure she takes them.", gold: {ability: dependent, physical_help: true, supervision: true, frequency: daily}}
+      toilet: {say: "She uses the toilet on her own.", gold: {ability: independent}}
+      meal_prep: {say: "I cook for her because she forgets the stove, she eats by herself.",
+                  gold: {ability: partial, physical_help: true, frequency: daily, tasks: {prepare_meal: dependent, eat_meal: independent}}}
+      moving_inside: {say: "She walks fine on her own.", gold: {ability: independent}}
+      shopping: {say: "I do her shopping, cleaning and laundry, and I take her to the doctor. Heating is central, nothing to do.",
+                 followups: {frequency: "Every week."},
+                 gold: {ability: dependent, physical_help: true, frequency: weekly,
+                        tasks: {obtain_necessities: dependent, clean_home: dependent, laundry: dependent, go_outside: dependent}}}
+      supervision: {say: "She shouldn't be alone for long, she gets confused.",
+                    gold: {ability: partial, supervision: true, frequency: daily, diagnosed_dementia: false}}
+
+  - id: c09
+    title: Josef, 79, the user's father – hip and heart, level 3 (123 h)
+    target_level: 3
+    lang: de
+    subject: father
+    subject_answer: "Es geht um meinen Vater."
+    profile: Nach einem Hüftbruch unsicher auf den Beinen, Herzschwäche. Der Sohn hilft beim Anziehen, Waschen, Aufstehen, kocht und macht Einkauf, Putzen und Wäsche.
+    defaults: {frequency: "Jeden Tag.", reason: "Seit dem Hüftbruch ist er unsicher und schwach.", diagnosed_dementia: "Nein."}
+    answers:
+      dressing: {say: "Beim Anziehen helfe ich ihm jeden Morgen, Hose und Schuhe gehen nicht allein.", gold: {ability: partial, physical_help: true, frequency: daily}}
+      body_care: {say: "In die Dusche und wieder raus helfe ich ihm, und Beine und Füße wasche ich ihm.", gold: {ability: partial, physical_help: true, frequency: daily}}
+      medication: {say: "Ich erinnere ihn jeden Tag an die Tabletten.", gold: {ability: partial, guidance: true, frequency: daily}}
+      toilet: {say: "Die Toilette schafft er mit dem Haltegriff allein.", gold: {ability: independent}}
+      meal_prep: {say: "Ich koche für ihn, essen kann er allein.",
+                  gold: {ability: partial, physical_help: true, frequency: daily, tasks: {prepare_meal: dependent, eat_meal: independent}}}
+      moving_inside: {say: "Beim Aufstehen aus dem Bett und vom Sessel muss ich ihm helfen, dann geht er mit dem Rollator.",
+                      gold: {ability: partial, physical_help: true, frequency: daily, aids: Rollator}}
+      shopping: {say: "Einkaufen, Putzen und Wäsche mache ich für ihn.",
+                 followups: {frequency: "Jede Woche."},
+                 gold: {ability: partial, physical_help: true, frequency: weekly, tasks: {obtain_necessities: dependent, clean_home: dependent, laundry: dependent}}}
+      supervision: {say: "Ein paar Stunden kann er allein bleiben, das geht.", gold: {ability: independent, diagnosed_dementia: false}}
+
+  - id: c10
+    title: Linda, 74, the user's wife – just above level 4 (163 h)
+    target_level: 4
+    lang: en
+    subject: wife
+    subject_answer: "I'm asking for my wife."
+    profile: Severe rheumatoid arthritis. Her husband helps her dress, wash, use the toilet and get up; he cooks and does most of the household.
+    defaults: {frequency: "Every day.", reason: "Her rheumatoid arthritis is very bad, her joints hurt and are stiff.", diagnosed_dementia: "No."}
+    answers:
+      dressing: {say: "I dress her every morning and undress her at night.", gold: {ability: dependent, physical_help: true, frequency: daily}}
+      body_care: {say: "I wash her every day, she can't do it herself.", gold: {ability: dependent, physical_help: true, frequency: daily}}
+      medication: {say: "I open the packs and hand her the tablets, she can't press them out.", gold: {ability: partial, physical_help: true, frequency: daily}}
+      toilet: {say: "I help her sit down and get up from the toilet and help her clean up, several times a day.",
+               gold: {ability: partial, physical_help: true, frequency: daily, tasks: {use_toilet: dependent}}}
+      meal_prep: {say: "I do all the cooking, she can eat by herself with special cutlery.",
+                  gold: {ability: partial, physical_help: true, frequency: daily, tasks: {prepare_meal: dependent, eat_meal: independent}}}
+      moving_inside: {say: "I help her out of bed and up from the chair, then she walks slowly.", gold: {ability: partial, physical_help: true, frequency: daily}}
+      shopping: {say: "I do the shopping, cleaning and laundry, and I drive her to her appointments.",
+                 followups: {frequency: "Every week."},
+                 gold: {ability: partial, physical_help: true, frequency: weekly,
+                        tasks: {obtain_necessities: dependent, clean_home: dependent, laundry: dependent, go_outside: dependent}}}
+      supervision: {say: "She can stay alone for a while, that's okay.", gold: {ability: independent, diagnosed_dementia: false}}
+
+  - id: c11
+    title: Karl, 88, the user's father – wheelchair and incontinence (223 h, 4+)
+    target_level: 4+
+    lang: de
+    subject: father
+    subject_answer: "Ich brauche Unterstützung für meinen Vater."
+    profile: Nach zwei Schlaganfällen im Rollstuhl, inkontinent. Kann nichts mehr allein; die Familie und ein Pflegedienst übernehmen alles.
+    defaults: {frequency: "Jeden Tag.", reason: "Nach zwei Schlaganfällen ist er halbseitig gelähmt.", diagnosed_dementia: "Nein, das nicht."}
+    answers:
+      dressing: {say: "Er kann sich gar nicht mehr selbst anziehen, ich ziehe ihn komplett an.", gold: {ability: dependent, physical_help: true, frequency: daily}}
+      body_care: {say: "Ich wasche ihn komplett, er kann sich nicht selbst waschen.", gold: {ability: dependent, physical_help: true, frequency: daily}}
+      medication: {say: "Ich gebe ihm alle Tabletten, dreimal am Tag.", gold: {ability: dependent, physical_help: true, frequency: daily}}
+      toilet: {say: "Er trägt Windeln, auf die Toilette geht er nicht mehr selbst. Ich wechsle sie ihm.",
+               gold: {ability: dependent, physical_help: true, frequency: daily, tasks: {use_toilet: dependent, incontinence_care: dependent}}}
+      meal_prep: {say: "Ich muss ihn füttern, und kochen kann er natürlich auch nicht.",
+                  gold: {ability: dependent, physical_help: true, frequency: daily, tasks: {prepare_meal: dependent, eat_meal: dependent}}}
+      moving_inside: {say: "Er kann sich nicht selbst bewegen, er sitzt im Rollstuhl und ich muss ihn schieben.",
+                      gold: {ability: dependent, physical_help: true, frequency: daily, aids: Rollstuhl}}
+      shopping: {say: "Das muss alles jemand für ihn machen.", confirm: "Ja, genau.",
+                 gold: {ability: dependent, physical_help: true, frequency: weekly,
+                        tasks: {obtain_necessities: dependent, clean_home: dependent, laundry: dependent, heating: dependent, go_outside: dependent}}}
+      supervision: {say: "Allein lassen kann ich ihn nicht, es muss immer jemand da sein.",
+                    gold: {ability: dependent, supervision: true, frequency: daily, diagnosed_dementia: false}}
+
+  - id: c12
+    title: George, 69, help only on bad days and a weekly bath (10 h, level 0)
+    target_level: 0
+    lang: en
+    subject: self
+    subject_answer: "Me."
+    profile: COPD. On bad days (a few times a month) his wife helps him dress. She helps him into the bath once a week; he washes himself daily at the sink. She does the big shopping weekly.
+    defaults: {frequency: "Only sometimes.", reason: "My lungs, I get out of breath.", diagnosed_dementia: "No."}
+    answers:
+      dressing: {say: "Usually alone, only on bad days my wife helps me with socks and shoes.",
+                 followups: {frequency: "A few times a month, only on bad days."},
+                 gold: {ability: partial, physical_help: true, frequency: occasional}}
+      body_care: {say: "I wash at the sink myself every day, but my wife helps me into the bath once a week.",
+                  followups: {frequency: "Once a week."},
+                  gold: {ability: partial, physical_help: true, frequency: weekly}}
+      medication: {say: "I use my inhalers myself.", gold: {ability: independent}}
+      toilet: {say: "No help needed with the toilet.", gold: {ability: independent}}
+      meal_prep: {say: "I cook myself.", gold: {ability: independent}}
+      moving_inside: {say: "I walk around the house myself, slowly.", gold: {ability: independent}}
+      shopping: {say: "My wife does the big shopping once a week because I can't carry it, the rest I do.",
+                 followups: {frequency: "Once a week."},
+                 gold: {ability: partial, physical_help: true, frequency: weekly, tasks: {obtain_necessities: dependent}}}
+      supervision: {say: "I can stay alone.", gold: {ability: independent, diagnosed_dementia: false}}
+
+  - id: c13
+    title: Helga, 72, fit – her husband does the housework out of habit (0 h)
+    target_level: 0
+    lang: de
+    subject: self
+    subject_answer: "Es geht um mich selbst."
+    profile: Gesund und selbstständig. Ihr Mann macht seit Jahrzehnten den Einkauf und das Putzen, weil sie es so aufgeteilt haben – nicht wegen ihrer Gesundheit.
+    defaults: {frequency: "Jede Woche.", reason: "Das haben wir immer so aufgeteilt.", diagnosed_dementia: "Nein."}
+    answers:
+      dressing: {say: "Anziehen mache ich natürlich selbst.", gold: {ability: independent}}
+      body_care: {say: "Waschen und Duschen mache ich allein.", gold: {ability: independent}}
+      medication: {say: "Ich nehme keine Medikamente.", gold: {ability: independent}}
+      toilet: {say: "Kein Problem.", gold: {ability: independent}}
+      meal_prep: {say: "Ich koche jeden Tag selbst.", gold: {ability: independent}}
+      moving_inside: {say: "Ich gehe ganz normal in der Wohnung herum.", gold: {ability: independent}}
+      shopping: {say: "Einkaufen und Putzen macht mein Mann, das war schon immer so, ich könnte es aber selbst.",
+                 followups: {help_type: "Ich brauche eigentlich keine Hilfe, er macht es einfach gern."},
+                 gold: {ability: independent}}
+      supervision: {say: "Allein bleiben ist kein Problem.", gold: {ability: independent, diagnosed_dementia: false}}
+
+  - id: c14
+    title: Maria, 83, the user's mother – severe dementia, physically mobile (233 h, 4+)
+    target_level: 4+
+    lang: de
+    subject: mother
+    subject_answer: "Über meine Mutter."
+    profile: Fortgeschrittene Demenz (diagnostiziert). Kann sich bewegen, aber nichts mehr ohne Anleitung; vergisst zu essen, findet die Toilette nicht, läuft weg. Die Tochter wohnt bei ihr.
+    defaults: {frequency: "Jeden Tag.", reason: "Wegen ihrer Demenz.", diagnosed_dementia: "Ja, sie hat eine diagnostizierte Demenz."}
+    answers:
+      dressing: {say: "Ich muss ihr jeden Schritt beim Anziehen sagen und die Kleidung hinlegen, sonst zieht sie alles falsch an.",
+                 gold: {ability: partial, guidance: true, frequency: daily}}
+      body_care: {say: "Waschen macht sie nur, wenn ich sie anleite und danebenstehe.", gold: {ability: partial, guidance: true, supervision: true, frequency: daily}}
+      medication: {say: "Ich gebe ihr die Tabletten und passe auf, dass sie sie schluckt.", gold: {ability: dependent, physical_help: true, supervision: true, frequency: daily}}
+      toilet: {say: "Sie findet die Toilette nicht allein, ich muss sie hinbringen und erinnern.",
+               gold: {ability: partial, guidance: true, frequency: daily, tasks: {use_toilet: partial}}}
+      meal_prep: {say: "Ich koche, und beim Essen muss ich sie ständig erinnern, sonst isst sie nichts.",
+                  gold: {ability: partial, physical_help: true, guidance: true, frequency: daily, tasks: {prepare_meal: dependent, eat_meal: partial}}}
+      moving_inside: {say: "Laufen kann sie allein.", gold: {ability: independent}}
+      shopping: {say: "Den ganzen Haushalt mache ich, sie kann da gar nichts mehr.",
+                 followups: {frequency: "Jeden Tag eigentlich."},
+                 gold: {ability: dependent, physical_help: true, frequency: daily,
+                        tasks: {obtain_necessities: dependent, clean_home: dependent, laundry: dependent, heating: dependent, go_outside: dependent}}}
+      supervision: {say: "Sie läuft weg, wenn niemand aufpasst. Allein lassen geht gar nicht.",
+                    gold: {ability: dependent, supervision: true, frequency: daily, diagnosed_dementia: true}}
+
+  - id: c15
+    title: Frank, 77, the user's father – only small help (35 h, level 0)
+    target_level: 0
+    lang: en
+    subject: father
+    subject_answer: "About my dad."
+    profile: Shoulder problems. His daughter dries his back after the daily shower and buys groceries once a week. Everything else he does himself.
+    defaults: {frequency: "Every day.", reason: "He can't lift his arms because of his shoulders.", diagnosed_dementia: "No."}
+    answers:
+      dressing: {say: "He dresses himself, no problem.", gold: {ability: independent}}
+      body_care: {say: "He showers alone, I only dry his back afterwards because he can't reach.",
+                  gold: {ability: partial, physical_help: true, frequency: daily}}
+      medication: {say: "He takes his tablets himself.", gold: {ability: independent}}
+      toilet: {say: "No problems with the toilet.", gold: {ability: independent}}
+      meal_prep: {say: "He cooks for himself.", gold: {ability: independent}}
+      moving_inside: {say: "He walks around the house without help.", gold: {ability: independent}}
+      shopping: {say: "I buy his groceries once a week, the rest he does himself.",
+                 followups: {frequency: "Once a week."},
+                 gold: {ability: partial, physical_help: true, frequency: weekly, tasks: {obtain_necessities: dependent}}}
+      supervision: {say: "He can stay alone.", gold: {ability: independent, diagnosed_dementia: false}}

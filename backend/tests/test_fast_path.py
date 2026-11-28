@@ -122,3 +122,18 @@ def test_small_model_unavailable_goes_to_the_big_model(monkeypatch):
                                   "She doesn't do it alone anymore.", "Sie konnte das allein."])
 def test_past_abilities_are_never_taken_as_managing_now(text):
     assert fast_path.rules(snapshot(subject=Subject(kind="other", relation="father")), text) is None
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("Yeah, he uses the diapers and he doesn't go himself.", None),     # from the 17:59 test: was "independent"
+    ("Yeah, let's use it himself.", None),                               # garbled transcript
+    ("As I said, he cannot do it himself.", "dependent"),
+    ("Someone needs to do it for him.", "dependent"),
+    ("Sie kann das nicht mehr allein.", "dependent"),
+    ("He can't do it himself, but buttons are fine.", None),
+    ("He dresses himself, no problem.", "independent"),
+    ("Er macht das selbst.", "independent"),
+])
+def test_father_session_answers(text, expected):
+    result = fast_path.rules(snapshot(subject=Subject(kind="other", relation="father")), text)
+    assert (result.facts.ability if result else None) == expected
