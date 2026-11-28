@@ -54,7 +54,7 @@ body { margin:0; background:var(--g-bg); color:var(--g-ink); font:16px/1.5 "DM S
 .g-typing i:nth-child(2) { animation-delay:.15s; } .g-typing i:nth-child(3) { animation-delay:.3s; }
 
 /* Activity cards */
-.g-card { align-self:stretch; background:var(--g-card); border:1px solid #e3e0da; border-left:5px solid #c9ced8; border-radius:14px; padding:10px 12px; animation:g-in .35s ease both; transition:border-color .4s, background .4s; }
+.g-card { align-self:stretch; background:var(--g-card); border:1px solid #e3e0da; border-left:5px solid var(--g-teal); border-radius:14px; padding:10px 12px; animation:g-in .35s ease both; transition:border-color .4s, background .4s; }
 .g-card.confirmed { border-left-color:var(--g-teal); background:#f6fbfa; }
 .g-card.flagged { border-left-color:var(--g-coral); background:#fff7f5; }
 .g-card.redo { border-left-color:#c9a227; background:#fffbea; }
@@ -68,7 +68,7 @@ body { margin:0; background:var(--g-bg); color:var(--g-ink); font:16px/1.5 "DM S
 .g-card-quote { font-size:.78rem; color:var(--g-muted); font-style:italic; margin-top:4px; }
 .g-card-actions { display:flex; gap:8px; margin-top:8px; }
 .g-card-actions button { border:1px solid var(--g-line); background:#fff; border-radius:999px; padding:4px 12px; font-size:.78rem; font-weight:600; }
-.g-card-actions button[aria-pressed="true"] { background:var(--g-ink); border-color:var(--g-ink); color:#fff; }
+.redo .g-card-actions button { background:var(--g-ink); border-color:var(--g-ink); color:#fff; }
 
 /* Review button, errors */
 .g-review { padding:0 14px 10px; }

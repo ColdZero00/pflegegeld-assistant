@@ -114,11 +114,27 @@ def test_estimate_endpoint_requires_auth(client=None):
 
 def test_help_without_named_parts_counts_the_main_part_and_asks_for_detail():
     session = maria()
-    set_facts(session, "shopping", tasks=None)
-    set_facts(session, "meal_prep", tasks={})
+    set_facts(session, "shopping", tasks=None, source_quote="She needs help there.", notes=None, reason="Weak", ability="partial")
+    set_facts(session, "meal_prep", tasks={}, source_quote="She needs help there.", notes=None, reason="Weak")
     result = estimate(session)
     shopping = [l for l in result.lines if l.question_id == "shopping"]
     meals = [l for l in result.lines if l.question_id == "meal_prep"]
     assert [l.activity_id for l in shopping] == ["shopping"] and [l.activity_id for l in meals] == ["meal_prep"]
     assert result.total_hours == 143 - 40 + 10
     assert {n.question_id for n in result.notes if n.kind == "detail_missing"} == {"shopping", "meal_prep"}
+
+
+def test_parts_named_in_the_answer_count_when_the_model_recorded_none():
+    session = maria()
+    set_facts(session, "shopping", tasks=None, ability="partial", notes=None,
+              source_quote="She doesn't shop. It's usually me who does the cleaning and laundry.")
+    parts = {l.activity_id for l in estimate(session).lines if l.question_id == "shopping"}
+    assert parts == {"shopping", "cleaning", "laundry"}
+
+
+def test_help_with_everything_in_the_household_counts_all_parts():
+    session = maria()
+    set_facts(session, "shopping", tasks=None, ability="dependent", notes=None,
+              source_quote="She needs help with everything.")
+    parts = {l.activity_id for l in estimate(session).lines if l.question_id == "shopping"}
+    assert parts == {"shopping", "cleaning", "laundry", "heating", "mobility_outside"}

@@ -1,3 +1,4 @@
+import re
 """Deterministic care-hours estimate for the 8-question interview. NO AI in here.
 
 Reads rules/einstv.yaml. Rules (see docs/14-rules-and-levels.md):
@@ -86,12 +87,35 @@ def _note(question_id: str, kind: NoteKind, lang: str) -> EstimateNote:
     return EstimateNote(question_id=question_id, label=label, kind=kind, text=_TEXT[kind][0 if lang == "de" else 1])
 
 
+# Words in the person's own answer that name a sub-step, for when the model did not record
+# sub-steps ("I do the cleaning and laundry"). Only adds parts the person actually named.
+_SUBTASK_WORDS = {
+    "obtain_necessities": r"einkauf|besorg|supermarkt|apotheke|shop|grocer|errand",
+    "clean_home": r"putz|sauber|reinig|staub|wisch|clean|hoover|vacuum",
+    "laundry": r"wäsche|wasch(?!en (?:sich|sie|ihn|mich))|bügel|bettwäsche|laundry|washing clothes|ironing",
+    "heating": r"heiz|ofen|holz|heating|stove wood",
+    "go_outside": r"arzt|termin|begleit|spazier|doctor|appointment|accompan",
+    "use_toilet": r"toilette|wc|klo|toilet",
+    "incontinence_care": r"inkontinen|einlage|windel|incontinen|pad",
+    "prepare_meal": r"koch|zubereit|essen mach|cook|prepare",
+    "eat_meal": r"füttern|anreich|schneid|beim essen helf|feed|cut (?:her|his|the) food",
+}
+_EVERYTHING = r"\balles\b|\bganz(?:en)? haushalt|everything|all of it|whole household"
+
+
 def _activities_for(answer: Answer, rule: dict) -> list[str]:
     if "subtasks" in rule:
         tasks = answer.facts.tasks or {}
         picked = [rule["subtasks"][key] for key, ability in tasks.items()
                   if key in rule["subtasks"] and ability in _HELP]
-        return list(dict.fromkeys(picked))
+        if picked:
+            return list(dict.fromkeys(picked))
+        words = " ".join(filter(None, [answer.facts.source_quote, answer.facts.notes, answer.facts.reason])).lower()
+        named = [rule["subtasks"][key] for key, pattern in _SUBTASK_WORDS.items()
+                 if key in rule["subtasks"] and re.search(pattern, words)]
+        if rule.get("group") == "household" and answer.facts.ability == "dependent" and re.search(_EVERYTHING, words):
+            named = list(rule["subtasks"].values())  # "I do everything in the household"
+        return list(dict.fromkeys(named))
     return [rule["activity"]]
 
 

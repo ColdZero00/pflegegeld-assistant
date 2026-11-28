@@ -2,7 +2,7 @@ import type { AssessmentAnswer, Language } from "./assessmentTypes";
 
 export const voiceCopy = {
   de: {
-    name: "gehört", tagline: "Vorbereitung auf die Pflegegeld-Begutachtung", start: "Gespräch beginnen", preparing: "Vorbereitung für die Begutachtung", preparingFor: "Vorbereitung für", you: "Sie", confirm: "Stimmt", correct: "Korrigieren", toConfirm: "zu bestätigen", confirmed: "bestätigt ✓", flagged: "⚑ für die Gutachterin", toRedo: "wird wiederholt", allRight: "Alles stimmt – weiter", redoMarked: "Markierte noch einmal besprechen", summary: "Ihre Zusammenfassung", share: "Teilen / per E-Mail senden", shareTitle: "Vorbereitung für die Begutachtung", typing: "Assistent schreibt", tapToTalk: "Tippen zum Sprechen", listeningShort: "Ich höre zu …",
+    name: "gehört", tagline: "Vorbereitung auf die Pflegegeld-Begutachtung", start: "Gespräch beginnen", preparing: "Vorbereitung für die Begutachtung", preparingFor: "Vorbereitung für", you: "Sie", edit: "Bearbeiten", undoEdit: "Doch richtig", noted: "notiert ✓", confirmed: "bestätigt ✓", continueIn: "Weiter in", continueNow: "Weiter", flagged: "⚑ für die Gutachterin", toRedo: "wird noch einmal besprochen", allRight: "Alles stimmt – weiter", redoMarked: "Markierte noch einmal besprechen", summary: "Ihre Zusammenfassung", share: "Teilen / per E-Mail senden", shareTitle: "Vorbereitung für die Begutachtung", typing: "Assistent schreibt", tapToTalk: "Tippen zum Sprechen", listeningShort: "Ich höre zu …",
     greeting: "Hallo! Geht es um Sie selbst oder um jemanden, den Sie betreuen?",
     askWho: "Um wen geht es, zum Beispiel um Ihre Mutter, Ihren Vater oder Ihren Partner?",
     aboutMe: "Über mich", aboutOther: "Über jemanden, den ich betreue",
@@ -20,7 +20,7 @@ export const voiceCopy = {
     recordingSecure: "Bitte öffnen Sie den HTTPS-Link, um das Mikrofon zu verwenden.", recordingUnsupported: "Dieser Browser unterstützt keine Mikrofonaufnahme. Bitte schreiben Sie Ihre Antwort.",
     recordingHint: "Tippen Sie zum Sprechen. Nach einer Sprechpause wird die Aufnahme gesendet.", listeningAuto: "Ich höre zu – sprechen Sie einfach. Nach einer kurzen Pause schicke ich Ihre Antwort ab.", idleHint: "Tippen Sie auf das Mikrofon, wenn Sie antworten möchten.", useKeyboard: "Lieber schreiben", useVoice: "Lieber sprechen", recordingPermission: "Bitte erlauben Sie den Mikrofonzugriff im Browser.",
     recordingTooLarge: "Bitte nehmen Sie eine kürzere Antwort auf.", recordingEmpty: "Die Aufnahme war leer. Bitte versuchen Sie es erneut.", recordingFailed: "Die Aufnahme ist fehlgeschlagen. Bitte versuchen Sie es erneut oder schreiben Sie Ihre Antwort.",
-    reviewIntro: "Schauen Sie bitte kurz über die Karten. Tippen Sie auf das Häkchen, wenn alles stimmt, oder auf den Stift, wenn wir etwas noch einmal besprechen sollen.",
+    reviewIntro: "Ich habe alles auf den Karten notiert. Wenn etwas nicht stimmt, tippen Sie bei der Karte auf Bearbeiten. Sonst geht es gleich weiter.",
     review: "Stimmt das so?", reviewHint: "Markieren Sie, was wir noch einmal besprechen sollen.", continue: "Weiter", repeat: "Diese Schritte wiederholen",
     complete: "Vielen Dank. Beide Abschnitte sind bestätigt. Ihr Bericht steht jetzt zum Herunterladen bereit.",
     done: "Ihr Bericht ist bereit.", download: "PDF herunterladen", finish: "Beenden", close: "Gespräch beenden",
@@ -52,7 +52,7 @@ export const voiceCopy = {
     sources: { self: "betroffene Person", relative: "Angehörige", caregiver: "Betreuungsperson", unknown: "unbekannt" },
   },
   en: {
-    name: "gehört", tagline: "Getting ready for the Pflegegeld assessment", start: "Start a conversation", preparing: "Preparing for the assessment", preparingFor: "Preparing for", you: "you", confirm: "Right", correct: "Correct", toConfirm: "to confirm", confirmed: "confirmed ✓", flagged: "⚑ for the assessor", toRedo: "will be repeated", allRight: "All correct – continue", redoMarked: "Go over the marked ones again", summary: "Your summary", share: "Share / send by email", shareTitle: "Preparing for the assessment", typing: "Assistant is typing", tapToTalk: "Tap to talk", listeningShort: "Listening …",
+    name: "gehört", tagline: "Getting ready for the Pflegegeld assessment", start: "Start a conversation", preparing: "Preparing for the assessment", preparingFor: "Preparing for", you: "you", edit: "Edit", undoEdit: "It's right", noted: "noted ✓", confirmed: "confirmed ✓", continueIn: "Continuing in", continueNow: "Continue", flagged: "⚑ for the assessor", toRedo: "will be talked through again", allRight: "All correct – continue", redoMarked: "Go over the marked ones again", summary: "Your summary", share: "Share / send by email", shareTitle: "Preparing for the assessment", typing: "Assistant is typing", tapToTalk: "Tap to talk", listeningShort: "Listening …",
     greeting: "Hello! Are we talking about you, or about someone you care for?",
     askWho: "Who is it, for example your mother, your father or your partner?",
     aboutMe: "About me", aboutOther: "About someone I care for",
@@ -70,7 +70,7 @@ export const voiceCopy = {
     recordingSecure: "Please open the HTTPS link to use the microphone.", recordingUnsupported: "This browser doesn't support microphone recording. Please type your answer.",
     recordingHint: "Tap to speak. A pause finishes and sends your recording.", listeningAuto: "I'm listening – just speak. After a short pause I'll send your answer.", idleHint: "Tap the microphone when you'd like to answer.", useKeyboard: "Type instead", useVoice: "Speak instead", recordingPermission: "Please allow microphone access in your browser.",
     recordingTooLarge: "Please record a shorter answer.", recordingEmpty: "The recording was empty. Please try again.", recordingFailed: "Recording failed. Please try again or type your answer.",
-    reviewIntro: "Please take a quick look at the cards. Tap the tick if everything is right, or the pencil if we should talk something through again.",
+    reviewIntro: "I've noted everything on the cards. If something isn't right, tap Edit on that card. Otherwise we'll carry on in a moment.",
     review: "Does this look right?", reviewHint: "Select anything we should talk through again.", continue: "Continue", repeat: "Repeat these steps",
     complete: "Thank you. Both sections are confirmed. Your report is ready to download.",
     done: "Your report is ready.", download: "Download PDF", finish: "Finish", close: "End conversation",

@@ -498,11 +498,11 @@ def _parse_proposal(raw: str) -> Proposal:
 _BROWSER_PHRASES = {
     "de": ("Hallo! Geht es um Sie selbst oder um jemanden, den Sie betreuen?",
            "Um wen geht es, zum Beispiel um Ihre Mutter, Ihren Vater oder Ihren Partner?",
-           "Schauen Sie bitte kurz über die Karten. Tippen Sie auf das Häkchen, wenn alles stimmt, oder auf den Stift, wenn wir etwas noch einmal besprechen sollen.",
+           "Ich habe alles auf den Karten notiert. Wenn etwas nicht stimmt, tippen Sie bei der Karte auf Bearbeiten. Sonst geht es gleich weiter.",
            "Ihr Bericht ist bereit."),
     "en": ("Hello! Are we talking about you, or about someone you care for?",
            "Who is it, for example your mother, your father or your partner?",
-           "Please take a quick look at the cards. Tap the tick if everything is right, or the pencil if we should talk something through again.",
+           "I've noted everything on the cards. If something isn't right, tap Edit on that card. Otherwise we'll carry on in a moment.",
            "Your report is ready."),
 }
 
@@ -745,6 +745,12 @@ def _in_language(text: str, lang: str) -> bool:
     return not (german >= 2 and german > english)
 
 
+_MEDICAL_FINDING = re.compile(
+    r"arzt|ärzt|doktor|diagnos|demenz|alzheimer|neurolog|festgestellt|befund|doctor|dementia", re.IGNORECASE)
+# A plain yes/no only counts when the dementia question itself was asked.
+_YES_NO = re.compile(r"\b(?:ja|nein|no|yes|nope|yeah|nicht|not|never|nie)\b", re.IGNORECASE)
+
+
 def _join(bridge: str, reply: str) -> str:
     bridge = bridge.strip()
     if bridge and bridge[-1] not in ".!…":
@@ -913,6 +919,13 @@ class Conversation:
             # Null means "not mentioned", including full-schema model output.
             # It must not erase supported facts from the first answer.
             facts = Facts.model_validate(result.facts.model_dump(exclude_none=True))
+            # A diagnosis is only recorded when the person talks about one; models like to fill in
+            # "no", which would silently skip the dementia question and its supplement.
+            asked_finding = bool(snapshot.missing_fields) and snapshot.missing_fields[0] == "diagnosed_dementia"
+            if facts.diagnosed_dementia is not None and not (snapshot.question_id == "supervision" and (
+                    _MEDICAL_FINDING.search(safe_text) or (asked_finding and _YES_NO.search(safe_text)))):
+                debug_log.note(dropped_fact="diagnosed_dementia")
+                facts = facts.model_copy(update={"diagnosed_dementia": None})
             facts = facts.model_copy(update={"source_quote": quote, "source": source})
             helper = (_helper_mentioned(safe_text, snapshot.subject)
                       if assessment._implied(facts).ability == "independent" else None)

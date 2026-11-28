@@ -8,8 +8,8 @@ export type ChatItem =
   | { id: number; kind: "say"; text: string }
   | { id: number; kind: "card"; questionId: string };
 
-/** The person's decision on a card: confirmed, or to be talked through again. */
-export type CardDecision = "confirmed" | "redo";
+/** A card is right by default; the person can only mark it to be talked through again. */
+export type CardDecision = "redo";
 
 export function GehoertLogo({ size = 34 }: { size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 200 200" aria-hidden="true">
@@ -32,9 +32,9 @@ export function MicGlyph({ stop = false }: { stop?: boolean }) {
 /** Status of a card: what the person decided, or what the answer itself says. */
 export function cardState(answer: AssessmentAnswer | undefined, decision: CardDecision | undefined) {
   if (decision === "redo") return "redo";
-  if (answer?.status === "confirmed" || decision === "confirmed") return "confirmed";
   if (answer && (answer.status === "unknown" || answer.facts.ability === "unknown" || answer.facts.frequency === "occasional" || answer.facts.frequency === "unknown")) return "flagged";
-  return "pending";
+  if (answer?.status === "confirmed") return "confirmed";
+  return "noted";
 }
 
 export function ActivityCard({ question, answer, lang, decision, onDecide, locked }: {
@@ -47,14 +47,13 @@ export function ActivityCard({ question, answer, lang, decision, onDecide, locke
   const [summary] = summarizeAnswer(answer, lang);
   const quote = answer.facts.ability !== "unknown" && answer.facts.source_quote
     ? answer.facts.source_quote.split("\n").pop()!.slice(0, 140) : "";
-  const chip = state === "confirmed" ? t.confirmed : state === "redo" ? t.toRedo : state === "flagged" ? t.flagged : t.toConfirm;
+  const chip = state === "confirmed" ? t.confirmed : state === "redo" ? t.toRedo : state === "flagged" ? t.flagged : t.noted;
   return <div className={`g-card ${state}`}>
     <div className="g-card-top"><span className="g-card-title">{question.label[lang]}</span><span className="g-chip">{chip}</span></div>
     {summary && <div className="g-card-detail">{summary}</div>}
     {quote && <div className="g-card-quote">„{quote}“</div>}
     {!locked && answer.status !== "confirmed" && <div className="g-card-actions">
-      <button type="button" aria-pressed={decision === "confirmed"} onClick={() => onDecide(decision === "confirmed" ? undefined : "confirmed")}>✓ {t.confirm}</button>
-      <button type="button" aria-pressed={decision === "redo"} onClick={() => onDecide(decision === "redo" ? undefined : "redo")}>✎ {t.correct}</button>
+      <button type="button" onClick={() => onDecide(decision === "redo" ? undefined : "redo")}>{decision === "redo" ? t.undoEdit : `✎ ${t.edit}`}</button>
     </div>}
   </div>;
 }

@@ -239,3 +239,10 @@ def test_follow_ups_invite_a_story_with_activity_examples():
     assert chat._story_prompt("toilet", "ability", mother, "de").startswith("Ich frage das ganz sachlich")
     assert "Ihrer Mutter" in chat._story_prompt("toilet", "ability", mother, "de")
     assert "your mother" in chat._story_prompt("body_care", "ability", mother, "en")
+
+
+def test_dementia_finding_is_only_recorded_when_the_person_talks_about_one():
+    assert chat._MEDICAL_FINDING.search("Der Arzt hat Demenz festgestellt")
+    assert chat._MEDICAL_FINDING.search("The doctor said it's early Alzheimer's")
+    assert not chat._MEDICAL_FINDING.search("Sie kann ein, zwei Stunden allein bleiben")
+    assert chat._YES_NO.search("Nein, das nicht") and chat._YES_NO.search("Yes")

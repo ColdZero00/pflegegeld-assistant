@@ -356,6 +356,16 @@ export default function AssessmentApp({ developer = false, onSession }: {
   const reviewing = session?.phase === "section_review";
   const sectionIds = reviewing ? session!.sections.find((item) => item.id === session!.section_id)?.questions.map((q) => q.id) ?? [] : [];
   const anyRedo = sectionIds.some((id) => decisions[id] === "redo");
+  // Cards are right by default: at a section end the interview continues by itself after a short
+  // pause, unless a card was marked "Edit" (then the marked questions are talked through again).
+  const [countdown, setCountdown] = useState<number | null>(null);
+  useEffect(() => {
+    if (!reviewing || reading || busy || anyRedo) { setCountdown(null); return; }
+    setCountdown(8);
+    const timer = window.setInterval(() => setCountdown((value) => (value === null ? null : value - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [reviewing, reading, busy, anyRedo, session?.revision]);
+  useEffect(() => { if (countdown === 0) { setCountdown(null); void review(); } }, [countdown]);
   const languageSwitch = <nav className="g-lang" aria-label={lang === "de" ? "Sprache" : "Language"}>
     {(["de", "en"] as const).map((option) => <button key={option} aria-pressed={lang === option}
       disabled={busy || reading || recorder.recording || recorder.starting} onClick={() => void switchLanguage(option)}>{option.toUpperCase()}</button>)}
@@ -396,7 +406,8 @@ export default function AssessmentApp({ developer = false, onSession }: {
     {error && <p className="g-error" role="alert">{error}</p>}
 
     {reviewing && !reading && <div className="g-review">
-      <button className="g-primary" disabled={busy} onClick={() => void review()}>{anyRedo ? t.redoMarked : t.allRight}</button>
+      <button className="g-primary" disabled={busy} onClick={() => void review()}>
+        {anyRedo ? t.redoMarked : countdown !== null ? `${t.continueIn} ${countdown} s – ${t.continueNow}` : t.continueNow}</button>
     </div>}
 
     {answeringPhase && <footer className="g-bar">
