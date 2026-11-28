@@ -27,12 +27,18 @@ def _token(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(b
 Token = Annotated[str, Depends(_token)]
 
 
+def error_headers(error: assessment.AssessmentError) -> dict[str, str]:
+    """Expose only the stable reason code, never provider output or user text."""
+    reason = getattr(error, "reason", None)
+    return {**NO_STORE, "X-Error-Reason": reason} if reason else dict(NO_STORE)
+
+
 def _call(response: Response, action: Callable):
     response.headers.update(NO_STORE)
     try:
         return action()
     except assessment.AssessmentError as error:
-        raise HTTPException(error.status_code, error.detail, headers=NO_STORE) from None
+        raise HTTPException(error.status_code, error.detail, headers=error_headers(error)) from None
 
 
 @router.get("/config", response_model=AssessmentConfig)

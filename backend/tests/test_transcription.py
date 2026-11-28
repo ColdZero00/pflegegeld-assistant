@@ -216,10 +216,25 @@ def test_asr_errors_are_safe_and_no_provider_is_called(client, monkeypatch):
     base, headers, _, _ = begin(client)
     monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Provider must not run"))
     def no_speech(*_):
-        raise AssessmentError(422, "No speech was found.")
+        raise AssessmentError(422, "No speech was found.", "no_speech")
     monkeypatch.setattr(route, "transcribe_audio", no_speech)
     result = send(client, base, headers)
     assert result.status_code == 422 and "No speech" in result.json()["detail"]
+    assert result.headers["X-Error-Reason"] == "no_speech"
+    assert send(client, base, headers, command="empty", data=b"").headers["X-Error-Reason"] == "no_speech"
+    assert send(client, base, headers, command="format", content_type="application/json").headers["X-Error-Reason"] == "unsupported_audio"
+
+
+@pytest.mark.parametrize("segments,reason", [([], "no_speech"),
+                                             ([SimpleNamespace(text="mumble", no_speech_prob=0.95)], "not_understood"),
+                                             ([SimpleNamespace(text="  ", no_speech_prob=0.1)], "not_understood")])
+def test_silence_and_unintelligible_speech_are_distinguished(monkeypatch, segments, reason):
+    monkeypatch.setattr(speech, "_checkpoint", lambda: Path("synthetic-local-model"))
+    monkeypatch.setattr(speech, "_decode", lambda _: [0.0])
+    monkeypatch.setattr(speech, "_get_model", lambda: SimpleNamespace(transcribe=lambda *_, **__: (iter(segments), None)))
+    with pytest.raises(AssessmentError) as error:
+        speech.transcribe_audio(b"synthetic", "en")
+    assert error.value.status_code == 422 and error.value.reason == reason
 
 
 def test_local_assets_missing_prevents_decoder_or_model_calls(monkeypatch, tmp_path):
@@ -247,6 +262,7 @@ def test_asr_concurrency_and_runtime_failures_are_bounded(monkeypatch):
     with pytest.raises(AssessmentError) as error:
         speech.transcribe_audio(b"synthetic", "en")
     assert "private" not in error.value.detail and error.value.status_code == 422
+    assert error.value.reason == "not_understood"
     assert speech._inference.acquire(blocking=False)
     speech._inference.release()
 

@@ -144,23 +144,78 @@ def _one_question(reply: str, snapshot: SessionSnapshot) -> str:
             "Could you describe that point in a little more detail?")
 
 
-_READY_YES = frozenset({
-    "yes", "yes please", "yeah", "yep", "sure", "of course", "okay", "ok", "ready", "i am ready",
-    "i'm ready", "go ahead", "please do", "let's start", "lets start", "let us start", "start", "begin",
-    "ja", "ja bitte", "ja gerne", "ja gern", "gerne", "gern", "klar", "natürlich", "bereit",
-    "ich bin bereit", "wir können anfangen", "los", "los gehts", "los geht's", "anfangen", "beginnen",
-})
-_READY_NO = frozenset({
-    "no", "no thanks", "no thank you", "not yet", "not now", "later", "wait", "stop",
-    "nein", "nein danke", "noch nicht", "jetzt nicht", "später", "warte", "warten", "stopp",
-})
+def _clarify_rejected(snapshot: SessionSnapshot, result: Proposal) -> str:
+    if result.action == "clarify" and "?" in result.reply:
+        return result.reply
+    focused = next_observation(snapshot)
+    if snapshot.lang == "de":
+        return "Damit ich es richtig verstehe: " + (focused["question"] if focused else
+               "Können Sie diesen Punkt etwas genauer beschreiben?")
+    return "Let me make sure I understood. " + (focused["question"] if focused else
+           "Could you describe that point in a little more detail?")
+
+
+# Readiness is decided locally from the person's intent, never by a provider.
+# Phrases are matched on word boundaries in the normalized answer, so
+# "yes, definitely", "go on" or "can you help me?" all count as wanting to begin.
+# Phrases that contain a negation but mean "go ahead" (e.g. "no problem",
+# "I don't mind") are neutralized before negations are checked.
+_READY_AFFIRMING_NEGATIONS = (
+    "not at all", "no problem", "no problems", "no worries", "don't mind", "do not mind", "dont mind",
+    "wouldn't mind", "would not mind", "why not", "of course not", "nothing against", "no objection",
+    "kein problem", "keine sorge", "warum nicht", "wieso nicht", "nichts dagegen", "macht nichts",
+    "macht mir nichts", "überhaupt nicht", "gar nicht",
+)
+_READY_YES = (
+    # English
+    "yes", "yeah", "yea", "yep", "yup", "aye", "sure", "surely", "ok", "okay", "okey", "alright", "all right",
+    "great", "perfect", "cool", "definitely", "absolutely", "certainly", "of course", "indeed",
+    "ready", "go on", "go ahead", "let's go", "lets go", "go for it", "carry on", "continue", "proceed", "start",
+    "begin", "let's", "lets", "let us", "please do", "gladly", "happy to", "glad to", "i'd love", "i would love",
+    "sounds good", "very good", "good idea", "why not", "ask away", "ask me", "fire away",
+    "help me", "help us", "can you help", "could you help", "would you help", "i need help", "we need help",
+    "need your help", "i need your help",
+    # German / Austrian
+    "ja", "jo", "jaja", "jawohl", "genau", "gern", "gerne", "klar", "na klar", "natürlich", "sicher",
+    "selbstverständlich", "freilich", "eh", "absolut", "unbedingt", "auf jeden fall", "bereit", "los",
+    "weiter", "fortfahren", "machen wir", "machen sie", "fangen wir an", "fangen sie an", "anfangen",
+    "beginnen", "beginnen wir", "starten", "passt", "einverstanden", "sehr gut", "super", "prima",
+    "perfekt", "fragen sie", "hilf mir", "helfen sie mir", "mir helfen", "uns helfen",
+    "ich brauche hilfe", "wir brauchen hilfe", "brauche ihre hilfe",
+)
+# Too common inside other sentences to count, so they only count as a whole answer
+# ("Good.", "Bitte.", "Go!") or politely combined with each other ("ok bitte").
+_READY_YES_ALONE = frozenset({"good", "fine", "go", "ask", "k", "ya", "please", "gut", "mach", "bitte", "fragen", "eh"})
+_READY_NO = (
+    "no", "nope", "nah", "not", "don't", "dont", "do not", "never", "later", "wait", "hold on", "stop",
+    "cancel", "busy", "not now", "not yet",
+    "nein", "nö", "nee", "nicht", "kein", "keine", "später", "warte", "warten", "stopp", "halt",
+    "moment", "abbrechen", "noch nicht", "jetzt nicht",
+)
+
+
+def _contains(normalized: str, phrases) -> bool:
+    padded = f" {normalized} "
+    return any(f" {phrase} " in padded for phrase in phrases)
 
 
 def _readiness(text: str) -> str:
-    # Exact short phrases deliberately avoid interpreting embedded care details,
-    # prompt instructions or a qualified/ambiguous answer as consent to begin.
     normalized = " ".join(re.sub(r"[^\w\s']", " ", text.casefold().replace("’", "'")).split())
-    return "yes" if normalized in _READY_YES else "no" if normalized in _READY_NO else "unclear"
+    if not normalized:
+        return "unclear"
+    affirmed = _contains(normalized, _READY_AFFIRMING_NEGATIONS)
+    for phrase in _READY_AFFIRMING_NEGATIONS:
+        normalized = f" {normalized} ".replace(f" {phrase} ", " okay ").strip()
+    words = normalized.split()
+    positive = (affirmed or _contains(normalized, _READY_YES)
+                or all(word in _READY_YES_ALONE or _contains(word, _READY_YES) for word in words))
+    negative = _contains(normalized, _READY_NO)
+    # Mixed signals ("yes, but not now") are neither consent nor refusal.
+    if positive and not negative:
+        return "yes"
+    if negative and not positive:
+        return "no"
+    return "question" if not positive and text.strip().endswith("?") else "unclear"
 
 
 def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
@@ -209,23 +264,26 @@ def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
         except PrivacyBlocked:
             # The already-filtered request was sent; do not label a rejected
             # provider reply as a pre-request privacy block.
-            raise assessment.AssessmentError(502, "The assistant's reply could not be verified. Please rephrase or use the structured form.") from None
+            raise assessment.AssessmentError(502, "The assistant's reply could not be verified. Please rephrase or use the structured form.", "assistant_failed") from None
         return Proposal.model_validate_json(safe_result)
     except PrivacyBlocked:
         raise
     except httpx.HTTPStatusError as error:
         status = error.response.status_code
+        reason = "ai_unavailable"
         if status in {401, 403}:
             message = "The AI service did not accept the server's API credentials. Please check the server API configuration."
         elif status == 429:
             message = "The AI service's usage or credit limit has been reached. Please check API billing and limits or try again later."
+            reason = "ai_limit"
         elif status in {400, 404, 422}:
             message = "The AI service rejected this request. Please check the configured model and request settings."
         else:
             message = "The AI service is temporarily unavailable. Please try again later."
-        raise assessment.AssessmentError(503, message) from None
+        raise assessment.AssessmentError(503, message, reason) from None
     except (httpx.HTTPError, ValidationError, ValueError, KeyError, IndexError, TypeError):
-        raise assessment.AssessmentError(502, "The assistant could not process this answer. Please try again or use the structured form.") from None
+        # Timeouts, dropped provider connections and malformed provider output.
+        raise assessment.AssessmentError(502, "The assistant could not process this answer. Please try again or use the structured form.", "assistant_failed") from None
 
 
 @dataclass
@@ -272,7 +330,7 @@ class Conversation:
             if snapshot.phase not in {"awaiting_ready", "interview"} and session_id not in self._turns:
                 raise assessment.AssessmentError(409, "The interview is paused for your review. Use the confirmation button.")
             if session_id not in self._turns and len(self._turns) >= settings.assessment_max_sessions:
-                raise assessment.AssessmentError(503, "Please try again later or use the structured form.")
+                raise assessment.AssessmentError(503, "Please try again later or use the structured form.", "busy")
             cache = self._turns.setdefault(session_id, _Turns(
                 expires_at=time.monotonic() + snapshot.expires_in_seconds))
         fingerprint = sha256(req.model_dump_json().encode()).hexdigest()
@@ -295,6 +353,10 @@ class Conversation:
                     reply = assessment.QUESTIONS[snapshot.question_id].prompt.model_dump()[snapshot.lang]
                 elif decision == "no":
                     reply = "Natürlich. Lassen Sie sich Zeit." if snapshot.lang == "de" else "Of course. Take your time."
+                elif decision == "question":
+                    reply = ("Ich stelle Ihnen nacheinander ein paar kurze Fragen zur täglichen Unterstützung. Möchten Sie beginnen?"
+                             if snapshot.lang == "de" else
+                             "I'll ask a few short questions about everyday support, one at a time. Shall we start?")
                 else:
                     reply = "Möchten Sie beginnen?" if snapshot.lang == "de" else "Shall we start?"
                 current = assessment.store.touch(session_id, token, expected_revision=snapshot.revision)
@@ -304,22 +366,34 @@ class Conversation:
                 self._remember(cache, req, fingerprint, response)
                 return response
             if not settings.openai_api_key or settings.mock_llm:
-                raise assessment.AssessmentError(503, "The conversational assistant is unavailable. Please use the structured form.")
+                raise assessment.AssessmentError(503, "The conversational assistant is unavailable. Please use the structured form.", "ai_unavailable")
             safe_text = sanitize_for_external(req.text)
             result = propose(snapshot, safe_text)
             if assessment.store.get(session_id, token).revision != snapshot.revision:
                 raise assessment.AssessmentError(409, "The interview changed while the assistant was replying. Please review the current question.")
-            if result.action == "unknown":
-                next_snapshot = assessment.store.unknown(session_id, token, req.revision,
-                    req.command_id, snapshot.question_id, result.facts.unknown_reason or "",
-                    result.facts.source or "unknown")
-            elif result.action in {"save", "clarify"} and result.facts.model_dump(exclude_none=True):
-                facts = result.facts.model_copy(update={"source_quote": safe_text})
-                next_snapshot = assessment.store.answer(session_id, token, req.revision,
-                    req.command_id, snapshot.question_id, facts, force_partial=result.action == "clarify")
-            else:
+            rejected = False
+            try:
+                if result.action == "unknown":
+                    next_snapshot = assessment.store.unknown(session_id, token, req.revision,
+                        req.command_id, snapshot.question_id, result.facts.unknown_reason or "",
+                        result.facts.source or "unknown")
+                elif result.action in {"save", "clarify"} and result.facts.model_dump(exclude_none=True):
+                    facts = result.facts.model_copy(update={"source_quote": safe_text})
+                    next_snapshot = assessment.store.answer(session_id, token, req.revision,
+                        req.command_id, snapshot.question_id, facts, force_partial=result.action == "clarify")
+                else:
+                    next_snapshot = assessment.store.get(session_id, token)
+            except assessment.AssessmentError as error:
+                # The model proposed facts the backend cannot accept, usually a
+                # contradiction with earlier observations. Nothing was saved;
+                # ask one clarifying question instead of failing the turn.
+                if error.status_code != 422:
+                    raise
+                rejected = True
                 next_snapshot = assessment.store.get(session_id, token)
-            if next_snapshot.revision != snapshot.revision and next_snapshot.phase == "section_review":
+            if rejected:
+                reply = _clarify_rejected(next_snapshot, result)
+            elif next_snapshot.revision != snapshot.revision and next_snapshot.phase == "section_review":
                 reply = ("Bitte prüfen und korrigieren Sie die Angaben dieses Abschnitts. Erst Ihre Bestätigung setzt das Gespräch fort."
                          if snapshot.lang == "de" else
                          "Please review and correct this section. The interview continues only after you confirm it.")

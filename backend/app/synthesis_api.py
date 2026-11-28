@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from . import assessment
-from .assessment_api import NO_STORE, Token
+from .assessment_api import NO_STORE, Token, error_headers
 from .privacy_guard import PrivacyBlocked, sanitize_for_external
 from .synthesis import SpeechRequest, SpeechResponse, SynthesisUnavailable, synthesize_filtered
 
@@ -64,7 +64,7 @@ async def speech(session_id: str, req: SpeechRequest, request: Request, token: T
         raise HTTPException(error.status_code, error.detail, headers={
             **NO_STORE, "X-Speech-Status": error.code}) from None
     except assessment.AssessmentError as error:
-        raise HTTPException(error.status_code, error.detail, headers=NO_STORE) from None
+        raise HTTPException(error.status_code, error.detail, headers=error_headers(error)) from None
     finally:
         if generation is not None:
             if not generation.done():

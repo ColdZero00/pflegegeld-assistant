@@ -27,7 +27,7 @@ _model_key = None
 def _checkpoint() -> Path:
     value = getattr(settings, "speech_model_path", "").strip()
     if not value or "://" in value or value.startswith(("\\\\", "//")):
-        raise AssessmentError(503, "Local speech recognition is not configured. Please type your answer.")
+        raise AssessmentError(503, "Local speech recognition is not configured. Please type your answer.", "speech_unavailable")
     try:
         directory = Path(value).expanduser().resolve(strict=True)
         if str(directory).startswith(("\\\\", "//")) or not directory.is_dir():
@@ -37,7 +37,7 @@ def _checkpoint() -> Path:
             raise ValueError()
         return directory
     except (OSError, ValueError):
-        raise AssessmentError(503, "Local speech recognition is not configured. Please type your answer.") from None
+        raise AssessmentError(503, "Local speech recognition is not configured. Please type your answer.", "speech_unavailable") from None
 
 
 def speech_configured() -> bool:
@@ -70,27 +70,27 @@ def _decode(data: bytes):
             array = resampled.to_ndarray().reshape(-1)
             sample_count += array.size
             if sample_count > int(limit * SAMPLE_RATE) + SAMPLE_RATE // 10:
-                raise AssessmentError(413, f"Please keep recordings under {limit} seconds.")
+                raise AssessmentError(413, f"Please keep recordings under {limit} seconds.", "too_long")
             pieces.append(array)
 
     with av.open(BytesIO(data), mode="r", options={"protocol_whitelist": "pipe", "enable_drefs": "0", "use_absolute_path": "0"}) as container:
         if not set(container.format.name.split(",")) & {"mov", "mp4", "matroska", "webm", "ogg", "wav", "mp3"}:
-            raise AssessmentError(415, "This audio container is not supported. Please record your answer again.")
+            raise AssessmentError(415, "This audio container is not supported. Please record your answer again.", "unsupported_audio")
         if not container.streams.audio:
-            raise AssessmentError(422, "No audio was found. Please record your answer again.")
+            raise AssessmentError(422, "No audio was found. Please record your answer again.", "no_speech")
         for frame in container.decode(audio=0):
             frames += 1
             if not frame.sample_rate or frame.samples <= 0:
-                raise AssessmentError(422, "This recording could not be decoded. Please record it again.")
+                raise AssessmentError(422, "This recording could not be decoded. Please record it again.", "not_understood")
             duration += frame.samples / frame.sample_rate
             if duration > limit or frames > 20000:
-                raise AssessmentError(413, f"Please keep recordings under {limit} seconds.")
+                raise AssessmentError(413, f"Please keep recordings under {limit} seconds.", "too_long")
             append_resampled(resampler.resample(frame))
         append_resampled(resampler.resample(None))
     if not frames or duration < 0.1:
-        raise AssessmentError(422, "No speech was found. Please record your answer again.")
+        raise AssessmentError(422, "No speech was found. Please record your answer again.", "no_speech")
     if not pieces or not sample_count:
-        raise AssessmentError(422, "No speech was found. Please record your answer again.")
+        raise AssessmentError(422, "No speech was found. Please record your answer again.", "no_speech")
     return np.concatenate(pieces).astype(np.float32) / 32768.0
 
 
@@ -110,9 +110,9 @@ def _get_model():
 
 def transcribe_audio(data: bytes, lang: str) -> str:
     if not data or len(data) > getattr(settings, "speech_max_bytes", 8 * 1024 * 1024):
-        raise AssessmentError(413 if data else 422, "Please record a shorter answer or type it instead.")
+        raise AssessmentError(413 if data else 422, "Please record a shorter answer or type it instead.", "too_long" if data else "no_speech")
     if not _inference.acquire(blocking=False):
-        raise AssessmentError(429, "Speech recognition is busy. Please try again in a moment.")
+        raise AssessmentError(429, "Speech recognition is busy. Please try again in a moment.", "speech_busy")
     waveform = None
     try:
         _checkpoint()  # Fail before imports/decoding when local assets are absent.
@@ -121,26 +121,32 @@ def transcribe_audio(data: bytes, lang: str) -> str:
             vad_filter=True, condition_on_previous_text=False, log_progress=False)
         parts = []
         total = 0
+        heard = False
         for segment in segments:
+            heard = True
             if getattr(segment, "no_speech_prob", 0) > 0.8:
                 continue
             part = segment.text.strip()
             total += len(part) + 1
             if total > 4000:
-                raise AssessmentError(422, "Please record a shorter answer or type it instead.")
+                raise AssessmentError(422, "Please record a shorter answer or type it instead.", "too_long")
             if part:
                 parts.append(part)
         text = " ".join(parts).strip()
         if not text:
-            raise AssessmentError(422, "No speech was found. Please record your answer again.")
+            # Voice activity was detected but nothing usable was recognised:
+            # mumbling or noise, rather than silence or a muted microphone.
+            if heard:
+                raise AssessmentError(422, "The speech could not be understood. Please repeat your answer clearly.", "not_understood")
+            raise AssessmentError(422, "No speech was found. Please record your answer again.", "no_speech")
         return text
     except AssessmentError:
         raise
     except (ImportError, ModuleNotFoundError):
-        raise AssessmentError(503, "Local speech recognition is not installed. Please type your answer.") from None
+        raise AssessmentError(503, "Local speech recognition is not installed. Please type your answer.", "speech_unavailable") from None
     except Exception:
         # Decoder/framework errors can contain file paths, audio metadata or text.
-        raise AssessmentError(422, "This recording could not be recognised. Please record it again or type your answer.") from None
+        raise AssessmentError(422, "This recording could not be recognised. Please record it again or type your answer.", "not_understood") from None
     finally:
         waveform = None
         _inference.release()

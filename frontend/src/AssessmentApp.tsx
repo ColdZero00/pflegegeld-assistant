@@ -4,6 +4,7 @@ import { AssessmentError, confirmAssessmentSection, deleteAssessment, downloadAs
 import type { AssessmentSession, ConversationTurn, Language, SessionAccess } from "./assessmentTypes";
 import { useAssistantSpeech, type CaptionProgress, type SpeechIssue, type SpeechMode } from "./useAssistantSpeech";
 import { useAudioRecorder } from "./useAudioRecorder";
+import { classifyFailure, repeatsQuestion, speakingTip, type FailureKind } from "./failure";
 import { summarizeAnswer, voiceCopy } from "./voiceCopy";
 import { WordSubtitles } from "./WordSubtitles";
 import "./voice.css";
@@ -27,6 +28,9 @@ export default function AssessmentApp() {
   const [caption, setCaption] = useState<CaptionProgress>({ time: -1, starts: [], ends: [] });
   const [error, setError] = useState(""), [speechMode, setSpeechMode] = useState<SpeechMode | null>(null), [selected, setSelected] = useState<string[]>([]);
   const [speechIssue, setSpeechIssue] = useState<SpeechIssue | null>(null);
+  // After a failure, the question stays visible in small text but is not spoken again.
+  const [retry, setRetry] = useState<{ question: string; tip?: string } | null>(null);
+  const lastPrompt = useRef("");
   const access = useRef<SessionAccess | null>(null), canonical = useRef<AssessmentSession | null>(null);
   const pending = useRef(false), generation = useRef(0), operation = useRef(0);
   const remoteVoice = useRef(false);
@@ -56,6 +60,11 @@ export default function AssessmentApp() {
     });
     if (generation.current === turn) setReading(false);
   }, [cancelNarration, speech.speak]);
+  // Speak a new assistant prompt; it becomes the question repeated on screen after a failure.
+  const say = useCallback((message: string) => {
+    lastPrompt.current = message; setRetry(null);
+    return narrate(message);
+  }, [narrate]);
 
   const phaseMessage = useCallback((next: AssessmentSession) => {
     if (next.phase === "section_review") return t.reviewIntro;
@@ -65,23 +74,35 @@ export default function AssessmentApp() {
   }, [lang, t]);
   const reset = useCallback(() => {
     operation.current++; cancelNarration(); upload.current?.abort(); upload.current = null;
-    access.current = null; canonical.current = null; pending.current = false;
-    setSession(null); setStarted(false); setBusy(false); setText(""); setSelected([]); setLine(""); setError("");
+    access.current = null; canonical.current = null; pending.current = false; lastPrompt.current = "";
+    setSession(null); setStarted(false); setBusy(false); setText(""); setSelected([]); setLine(""); setError(""); setRetry(null);
   }, [cancelNarration]);
   const handleError = useCallback(async (cause: unknown) => {
-    let message = t.generic;
-    if (cause instanceof AssessmentError) {
-      if ([401, 404, 410].includes(cause.status)) { reset(); setError(t.expired); return; }
-      if (cause.privacyStatus === "blocked") message = t.blocked;
-      else if (cause.privacyStatus === "unavailable") message = t.filterUnavailable;
-      else if (cause.status === 503 && cause.message.startsWith("The AI service")) {
-        message = cause.message.includes("usage or credit limit") ? t.apiLimit : t.aiUnavailable;
-      }
-      else if (cause.status === 409 && access.current) {
-        try { const next = await getAssessment(access.current); accept(next); message = `${t.stale} ${phaseMessage(next)}`; } catch { /* Recover with the existing question. */ }
-      }
+    const kind = classifyFailure(cause);
+    if (kind === "expired") { reset(); setError(t.expired); return; }
+    if (kind === "stale" && access.current) {
+      try {
+        const next = await getAssessment(access.current); accept(next);
+        // The current question may differ, so it is spoken rather than only shown.
+        const prompt = phaseMessage(next);
+        setError(t.stale); lastPrompt.current = prompt; setRetry(null);
+        await narrate(`${t.stale} ${prompt}`); return;
+      } catch { /* Fall back to asking for the same answer again. */ }
     }
-    setError(message); await narrate(message);
+    const current = canonical.current;
+    const answering = current?.phase === "interview" || current?.phase === "awaiting_ready";
+    const failures: Partial<Record<FailureKind, string>> = t.failures;
+    const specific: Partial<Record<FailureKind, string>> = {
+      blocked: t.blocked, filter_unavailable: t.filterUnavailable, ai_limit: t.apiLimit, ai_unavailable: t.aiUnavailable,
+    };
+    // Outside an answer (download, review, language switch), "answer again" would not fit.
+    const message = specific[kind] ?? (kind === "connection" ? t.failures.connection
+      : answering ? failures[kind] ?? t.failures.server_issue : t.actionFailed);
+    const question = answering && repeatsQuestion(kind) ? lastPrompt.current || (current ? phaseMessage(current) : "") : "";
+    const tip = speakingTip(kind);
+    setError(message);
+    setRetry(question ? { question, tip: tip ? t.tips[tip] : undefined } : null);
+    await narrate(message);
   }, [accept, narrate, phaseMessage, reset, t]);
 
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
@@ -89,8 +110,9 @@ export default function AssessmentApp() {
     if (!switchedLanguage.current) return;
     switchedLanguage.current = false;
     const current = canonical.current;
-    if (current && current.phase !== "section_review") void narrate(phaseMessage(current));
-  }, [lang, narrate, phaseMessage]);
+    if (current && current.phase !== "section_review") void say(phaseMessage(current));
+    else setRetry(null);
+  }, [lang, say, phaseMessage]);
   useEffect(() => {
     const onExit = () => { const current = access.current; reset(); if (current) void deleteAssessment(current, true).catch(() => {}); };
     window.addEventListener("pagehide", onExit);
@@ -137,12 +159,12 @@ export default function AssessmentApp() {
       access.current = { id: result.session.id, token: result.access_token };
       accept(result.session);
       // The spoken invitation gets its own reply before the first care question.
-      await narrate(t.greeting);
+      await say(t.greeting);
     } catch (cause) {
       if (operation.current === work) {
         if (!access.current || canonical.current?.phase === "awaiting_ready") {
           const abandoned = access.current;
-          reset(); setError(t.generic);
+          reset(); setError(classifyFailure(cause) === "connection" ? t.failures.connection : t.startFailed);
           if (abandoned) void deleteAssessment(abandoned, true).catch(() => {});
         } else await handleError(cause);
       }
@@ -158,7 +180,7 @@ export default function AssessmentApp() {
     try {
       const result = await sendConversationTurn(current, snapshot.revision, answer.trim());
       if (access.current?.id !== current.id || operation.current !== work) return;
-      accept(result.session); setText(""); await narrate(result.session.phase === "section_review" ? t.reviewIntro : result.reply);
+      accept(result.session); setText(""); await say(result.session.phase === "section_review" ? t.reviewIntro : result.reply);
     } catch (cause) { if (access.current?.id === current.id && operation.current === work) await handleError(cause); }
     finally { if (operation.current === work) { pending.current = false; setBusy(false); } }
   }
@@ -173,7 +195,7 @@ export default function AssessmentApp() {
       const result: ConversationTurn = await sendAudioTurn(current, recordedAt.revision, audio, controller.signal);
       if (access.current?.id !== current.id || operation.current !== work) return;
       accept(result.session); setText("");
-      await narrate(result.session.phase === "section_review" ? t.reviewIntro : result.reply);
+      await say(result.session.phase === "section_review" ? t.reviewIntro : result.reply);
     } catch (cause) {
       if (access.current?.id === current.id && operation.current === work && !controller.signal.aborted) await handleError(cause);
     } finally {
@@ -191,7 +213,7 @@ export default function AssessmentApp() {
       const next = repeat ? await repeatAssessmentSection(current, snapshot.revision, snapshot.section_id, selected)
         : await confirmAssessmentSection(current, snapshot.revision, snapshot.section_id, {});
       if (access.current?.id !== current.id || operation.current !== work) return;
-      accept(next); setText(""); setSelected([]); await narrate(phaseMessage(next));
+      accept(next); setText(""); setSelected([]); await say(phaseMessage(next));
     } catch (cause) { if (operation.current === work) await handleError(cause); }
     finally { if (operation.current === work) { pending.current = false; setBusy(false); } }
   }
@@ -239,6 +261,10 @@ export default function AssessmentApp() {
       <section className="voice-stage" aria-label={reading ? t.speaking : t.name}>
         <div className={`voice-pulse ${reading ? "talking" : ""} ${recorder.recording ? "listening" : ""}`} aria-hidden="true"><i /><i /><i /><i /><i /></div>
         <WordSubtitles text={line} progress={caption} />
+        {retry && answeringPhase && <div className="voice-retry">
+          <p className="voice-retry-question">{retry.question}</p>
+          {retry.tip && <p className="voice-retry-tip">{retry.tip}</p>}
+        </div>}
         <p className="voice-sr-only" role="status">{line}</p>
         {busy && !reading && <span className="voice-thinking" role="status">{t.thinking}</span>}
         {speechMode && speechMode !== "elevenlabs" && !reading && <p className="voice-mode-note" role={speechIssue ? "status" : undefined}>

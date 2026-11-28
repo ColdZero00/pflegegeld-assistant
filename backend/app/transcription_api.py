@@ -5,7 +5,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
 from . import assessment
-from .assessment_api import NO_STORE, Token
+from .assessment_api import NO_STORE, Token, error_headers
 from .config import settings
 from .conversation import TurnRequest, TurnResponse, conversation
 from .privacy_guard import PrivacyBlocked
@@ -38,24 +38,24 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
                 raise assessment.AssessmentError(409, "Stale session revision; refresh before recording another answer")
         media_type = request.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
         if media_type not in ALLOWED_MEDIA_TYPES:
-            raise assessment.AssessmentError(415, "This audio format is not supported. Please type your answer.")
+            raise assessment.AssessmentError(415, "This audio format is not supported. Please type your answer.", "unsupported_audio")
         limit = getattr(settings, "speech_max_bytes", 8 * 1024 * 1024)
         content_length = request.headers.get("Content-Length")
         if content_length:
             if not content_length.isascii() or not content_length.isdigit():
                 raise assessment.AssessmentError(422, "Invalid audio request")
             if len(content_length) > 10 or int(content_length) > limit:
-                raise assessment.AssessmentError(413, "Please record a shorter answer or type it instead.")
+                raise assessment.AssessmentError(413, "Please record a shorter answer or type it instead.", "too_long")
         upload_slot = _uploads.acquire(blocking=False)
         if not upload_slot:
-            raise assessment.AssessmentError(429, "Speech recognition is busy. Please try again in a moment.")
+            raise assessment.AssessmentError(429, "Speech recognition is busy. Please try again in a moment.", "speech_busy")
         data = bytearray()
         async for chunk in request.stream():
             if len(data) + len(chunk) > limit:
-                raise assessment.AssessmentError(413, "Please record a shorter answer or type it instead.")
+                raise assessment.AssessmentError(413, "Please record a shorter answer or type it instead.", "too_long")
             data.extend(chunk)
         if not data:
-            raise assessment.AssessmentError(422, "The recording is empty. Please record your answer again.")
+            raise assessment.AssessmentError(422, "The recording is empty. Please record your answer again.", "no_speech")
         fingerprint = fingerprint_audio(data, revision, media_type)
         cached = audio_turns.cached(session_id, command_id, fingerprint, assessment.store.get(session_id, token))
         if cached is not None:
@@ -83,7 +83,7 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
     except ClientDisconnect:
         raise HTTPException(499, "The recording request was cancelled.", headers=NO_STORE) from None
     except assessment.AssessmentError as error:
-        raise HTTPException(error.status_code, error.detail, headers=NO_STORE) from None
+        raise HTTPException(error.status_code, error.detail, headers=error_headers(error)) from None
     finally:
         transcript = None
         if data is not None:

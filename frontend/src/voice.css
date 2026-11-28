@@ -27,6 +27,9 @@
 .voice-subtitle-line { min-height:1.55em; text-align:center; }
 .voice-subtitle-prefix { white-space:pre; }
 .voice-subtitle-letter { display:inline; }
+.voice-retry { margin-top:26px; max-width:620px; }
+.voice-retry-question { margin:0; font-size:1rem; line-height:1.55; color:#8d9890; }
+.voice-retry-tip { margin:8px 0 0; font-size:.75rem; line-height:1.5; color:var(--voice-muted); }
 .voice-thinking { margin-top:22px; font-size:.8rem; color:var(--voice-muted); }
 .voice-mode-note { font-size:.73rem; color:var(--voice-muted); margin-top:22px; }
 .voice-composer { width:min(580px,100%); padding:20px 30px 50px; text-align:center; }

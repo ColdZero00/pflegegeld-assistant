@@ -40,11 +40,15 @@ def test_pre_ready_questions_cannot_save_model_facts(interview, monkeypatch):
     assert result.json()["session"]["phase"] == "awaiting_ready"
     assert result.json()["session"]["answers"] == {}
     assert result.json()["session"]["revision"] == 0
-    assert result.json()["reply"] == "Shall we start?"
+    assert result.json()["reply"].endswith("Shall we start?")
     assert result.json()["redacted_text"] == ""
 
 
-@pytest.mark.parametrize("lang,text", [("en", "Yes, please!"), ("en", "I'm ready."), ("de", "Ja, gerne!"), ("de", "Ich bin bereit.")])
+@pytest.mark.parametrize("lang,text", [("en", "Yes, please!"), ("en", "I'm ready."), ("de", "Ja, gerne!"), ("de", "Ich bin bereit."),
+                                       ("en", "yes, definetely?"), ("en", "Yes, definitely!"), ("en", "go on"),
+                                       ("en", "Can you help me?"), ("en", "No problem, go ahead"), ("en", "Sure, let's do it"),
+                                       ("de", "Ja, auf jeden Fall"), ("de", "Können Sie mir helfen?"), ("de", "Los geht's"),
+                                       ("de", "Weiter")])
 def test_spoken_readiness_starts_with_one_question_without_ai_credentials(interview, monkeypatch, lang, text):
     client, session, headers = interview
     if lang != session["lang"]:
@@ -69,6 +73,8 @@ def test_spoken_readiness_starts_with_one_question_without_ai_credentials(interv
 
 @pytest.mark.parametrize("text,expected", [("Not yet.", "Of course. Take your time."),
                                           ("No", "Of course. Take your time."),
+                                          ("Wait a moment please", "Of course. Take your time."),
+                                          ("hmm", "Shall we start?"),
                                           ("Yes, but I am not ready", "Shall we start?"),
                                           ("Alice needs dressing help", "Shall we start?")])
 def test_readiness_waits_for_clear_assent_and_omits_private_input(interview, monkeypatch, text, expected):
@@ -398,5 +404,41 @@ def test_provider_errors_are_actionable_without_echoing_provider_content(monkeyp
     with pytest.raises(assessment.AssessmentError) as failure:
         chat.propose(started.session, "What happens next?")
     assert failure.value.status_code == 503
+    assert failure.value.reason == ("ai_limit" if status == 429 else "ai_unavailable")
     assert expected in failure.value.detail
     assert "synthetic-private-provider-content" not in failure.value.detail
+
+
+@pytest.mark.parametrize("lang,prefix", [("en", "Let me make sure I understood."), ("de", "Damit ich es richtig verstehe:")])
+def test_rejected_model_facts_ask_for_clarification_instead_of_failing(interview, monkeypatch, lang, prefix):
+    client, session, headers = interview
+    if lang != session["lang"]:
+        session = client.post(f"/api/assessment/{session['id']}/language", headers=headers,
+                              json={"revision": session["revision"], "command_id": "language", "lang": lang}).json()
+    current = client.post(f"/api/assessment/{session['id']}/ready", headers=headers,
+                          json={"revision": session["revision"], "command_id": "ready"}).json()
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    # Contradictory: independent but needing physical help. The store rejects it.
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="save", reply="Thanks, noted.", facts=Facts(ability="independent", physical_help=True)))
+    result = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                         json={"revision": current["revision"], "command_id": "contradiction", "text": "She does it alone but I help."})
+    assert result.status_code == 200
+    body = result.json()
+    assert body["reply"].startswith(prefix) and "noted" not in body["reply"]
+    assert body["session"]["answers"] == {} and body["session"]["revision"] == current["revision"]
+
+
+def test_provider_failures_carry_a_reason_code(interview, monkeypatch):
+    client, session, headers = interview
+    current = client.post(f"/api/assessment/{session['id']}/ready", headers=headers,
+                          json={"revision": 0, "command_id": "ready"}).json()
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+
+    def broken(*_):
+        raise assessment.AssessmentError(502, "The assistant could not process this answer.", "assistant_failed")
+
+    monkeypatch.setattr(chat, "propose", broken)
+    result = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                         json={"revision": current["revision"], "command_id": "broken", "text": "She needs help."})
+    assert result.status_code == 502 and result.headers["X-Error-Reason"] == "assistant_failed"

@@ -74,10 +74,16 @@ QUESTIONS = {question.id: question for section in SECTIONS for question in secti
 
 
 class AssessmentError(Exception):
-    def __init__(self, status_code: int, detail: str):
+    """`reason` is a stable, non-sensitive code the browser maps to a localized message.
+
+    Codes: not_understood, no_speech, too_long, unsupported_audio, speech_busy,
+    speech_unavailable, assistant_failed, ai_limit, ai_unavailable, busy.
+    """
+    def __init__(self, status_code: int, detail: str, reason: str | None = None):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+        self.reason = reason
 
 
 @dataclass
