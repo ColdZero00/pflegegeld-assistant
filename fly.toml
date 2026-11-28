@@ -1,24 +1,27 @@
-# Fly.io: one machine (interview sessions live in memory), Frankfurt, 4 GB RAM for the privacy filter.
-# First deploy:  fly launch --copy-config --no-deploy   then   fly volumes create gehoert_data --size 5 --region fra
-#                fly secrets set OPENAI_API_KEY=... ELEVENLABS_API_KEY=... DEMO_ACCESS_TOKEN=...   then   fly deploy
-primary_region = "fra"
+# fly.toml app configuration file generated for dry-snowfall-3713 on 2026-11-29T00:12:05+01:00
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'dry-snowfall-3713'
+primary_region = 'fra'
 
 [build]
+[[mounts]]
+  source = 'gehoert_data'
+  destination = '/data'
 
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = "stop"     # stops when idle: you pay only while it runs
+  auto_stop_machines = 'stop'
   auto_start_machines = true
-  min_machines_running = 0        # set to 1 while recording the demo (no cold start)
+  min_machines_running = 0
+
   [http_service.concurrency]
-    type = "requests"
+    type = 'requests'
     soft_limit = 20
 
-[[mounts]]
-  source = "gehoert_data"
-  destination = "/data"
-
 [[vm]]
-  size = "shared-cpu-2x"
-  memory = "4gb"
+  size = 'shared-cpu-2x'
+  memory = '4gb'
