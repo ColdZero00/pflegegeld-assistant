@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     # Content-free timing/failure log (see app/debug_log.py); relative paths are from the repo root.
     # Faster replies (app/speech_cache.py): synthesize as soon as a reply is known,
     # prepare fixed questions in the background, keep fixed prompts in .cache/speech.
+    # Conversation style (docs/19-conversation-style.md). warm_replies keeps the model's
+    # short empathetic sentence before every question; false = fixed questions only (fastest).
+    warm_replies: bool = True
+    # After this many unclear answers on one point, it is left open for the visit.
+    unclear_attempts: int = Field(default=2, ge=1, le=5)
+    # Higher = more varied, natural wording. Applied to OpenAI and local models.
+    chat_temperature: float = Field(default=0.7, ge=0, le=1.5)
     speech_prepare: bool = True
     speech_prewarm: bool = True
     speech_cache_disk: bool = True

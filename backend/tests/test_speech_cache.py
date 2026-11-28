@@ -154,12 +154,12 @@ def test_progress_uses_the_prepared_follow_up_and_known_facts_are_filtered_once(
                                json={"revision": 0, "command_id": "me", "text": "About me"}).json()["session"]
         first = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
                             json={"revision": snapshot["revision"], "command_id": "a", "text": "My son helps with buttons."}).json()
-        assert first["reply"] == "How often do you need this help?"
+        assert first["reply"] == "Roughly how often is that needed – every day, or more now and then?"
         chat._background.submit(lambda: None).result()  # background filtering finished
         filtered.clear()
         second = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
                              json={"revision": first["session"]["revision"], "command_id": "b", "text": "Every day."}).json()
-        assert second["reply"] == "What makes this difficult for you?"
+        assert second["reply"] == "What is it that makes this hard for you?"
         # The answer once, the model's output once; known facts came from the background pass.
         assert filtered[0] == "Every day." and filtered.count("Every day.") == 1
         # (Facts saved by the first turn contain its quote; they were not filtered again here.

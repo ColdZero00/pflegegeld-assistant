@@ -203,7 +203,7 @@ def test_model_context_names_the_subject_and_follow_ups_use_third_person(intervi
     body = _turn(client, session, headers, snapshot, "She struggles with buttons.", "partial").json()
     assert body["session"]["answers"]["dressing"]["facts"]["source"] == "relative"
     focused = chat.next_observation(chat.SessionSnapshot.model_validate(body["session"]))
-    assert focused["question"] == "What kind of help does your wife need: hands-on help, reminders, or someone nearby for safety?"
+    assert focused["question"] == "How do others help your wife with it – by lending a hand, by reminding, or by simply staying nearby to be safe?"
 
 
 def test_privacy_block_never_calls_provider_or_changes_state(interview, monkeypatch):
@@ -263,7 +263,7 @@ def test_partial_answer_clarifies_and_retry_is_idempotent(interview, monkeypatch
     assert body["privacy_redacted"] and "Alice" not in first.text
     assert body["session"]["question_id"] == "dressing"
     assert body["session"]["answers"]["dressing"]["status"] == "partial"
-    assert body["reply"] == "What kind of help do you need: hands-on help, reminders, or someone nearby for safety?"
+    assert body["reply"] == "How do others help you with it – by lending a hand, by reminding you, or by simply staying nearby to be safe?"
     assert body["session"]["answers"]["dressing"]["facts"]["physical_help"] is None
     retry = client.post(f"/api/assessment/{session['id']}/turn", headers=headers, json=payload)
     assert retry.status_code == 200 and retry.json()["session"]["revision"] == body["session"]["revision"]
@@ -276,7 +276,7 @@ def test_partial_answer_clarifies_and_retry_is_idempotent(interview, monkeypatch
     next_turn = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
         json={"revision": body["session"]["revision"], "command_id": "next-detail", "text": "Yes, someone helps physically."})
     assert next_turn.status_code == 200
-    assert next_turn.json()["reply"] == "How often do you need this help?"
+    assert next_turn.json()["reply"] == "Roughly how often is that needed – every day, or more now and then?"
     facts = next_turn.json()["session"]["answers"]["dressing"]["facts"]
     assert facts["ability"] == "partial" and facts["physical_help"] is True
     assert facts["guidance"] is None and facts["frequency"] is None
@@ -294,8 +294,8 @@ def test_stacked_provider_questions_become_one_missing_observation(interview, mo
     monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="clarify", reply=reply, facts=Facts(ability="partial")))
     result = chat.conversation.turn(current.id, created.access_token, chat.TurnRequest(
         revision=current.revision, command_id="one-detail", text="Some help is needed."))
-    expected = ("Welche Hilfe brauchen Sie dabei: körperliche Hilfe, Erinnerungen oder jemanden, der zur Sicherheit dabei ist?"
-                if lang == "de" else "What kind of help do you need: hands-on help, reminders, or someone nearby for safety?")
+    expected = ("Wie hilft man Ihnen dabei – packt jemand mit an, erinnert Sie jemand, oder ist einfach jemand zur Sicherheit in der Nähe?"
+                if lang == "de" else "How do others help you with it – by lending a hand, by reminding you, or by simply staying nearby to be safe?")
     assert result.reply == expected and result.reply.count("?") == 1
     assert result.session.answers["dressing"].facts.ability == "partial"
     assert result.session.answers["dressing"].facts.physical_help is None
@@ -586,11 +586,11 @@ def test_clarification_does_not_recap_the_answer(interview, monkeypatch):
                           json={"revision": 0, "command_id": "ready"}).json()
     monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
     monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
-        action="clarify", reply="Thank you. So you need help with buttons every morning. What makes this difficult for you?",
+        action="clarify", reply="Thank you. So you need help with buttons every morning. What is it that makes this hard for you?",
         facts=Facts(ability="partial", physical_help=True, frequency="daily")))
     result = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
                          json={"revision": current["revision"], "command_id": "recap", "text": "I need help with buttons every morning."})
-    assert result.json()["reply"] == "What makes this difficult for you?"
+    assert result.json()["reply"] == "What is it that makes this hard for you?"
     assert result.json()["session"]["missing_fields"] == ["reason"]
 
 
