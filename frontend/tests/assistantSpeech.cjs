@@ -35,8 +35,8 @@ vm.runInNewContext(compiled, {
   require(name) {
     if (name === 'react') return { useRef: value => ({ current: value }), useCallback: fn => fn, useEffect: fn => { const done = fn(); if (done) cleanups.push(done); } };
     if (name === './useLocalSpeech') return { useLocalSpeech: () => local };
-    if (name === './debugLog') return { logEvent: event => loggedEvents.push(event) };
-    if (name === './assessmentApi') return { AssessmentError: AssessmentErrorMock, getAssistantAudio(access, revision, text, signal) { const job = deferred(); requests.push({ access, revision, text, signal, job }); return job.promise; } };
+    if (name === './debugLog') return { logEvent: event => loggedEvents.push(event), timingContext: () => ({}), timingNow: () => performance.now() };
+    if (name === './assessmentApi') return { AssessmentError: AssessmentErrorMock, getAssistantAudio(access, revision, text, signal, purpose) { const job = deferred(); requests.push({ access, revision, text, signal, purpose, job }); return job.promise; } };
     throw new Error(name);
   },
   exports: exportsMock, module: { exports: exportsMock }, AbortController, performance,
@@ -91,6 +91,14 @@ function interval() { [...timers.values()].forEach(fn => fn()); }
   assert.equal(deadlines.size, 0, 'the preparation watchdog ends before playback');
   assert.equal(player.disconnected, true);
 
+  const fillerData = callbacks({ purpose: 'filler' });
+  const fillerPlayback = hook.speak('Invented filler.', fillerData.options);
+  assert.equal(requests.at(-1).purpose, 'filler');
+  requests.at(-1).job.resolve(fixture()); await tick();
+  assert.equal(loggedEvents.filter(event => event.name === 'playback_start').at(-1).purpose, 'filler');
+  sources.at(-1).onended();
+  assert.equal(await fillerPlayback, 'elevenlabs');
+
   const cancelled = callbacks();
   const waiting = hook.speak('Cancelled request.', cancelled.options);
   const cancelledRequest = requests.at(-1), previousSources = sources.length;
@@ -123,9 +131,10 @@ function interval() { [...timers.values()].forEach(fn => fn()); }
 
   const fallbackData = callbacks(), fallback = hook.speak('Local backup.', fallbackData.options);
   requests.at(-1).job.reject(new Error('provider unavailable')); await tick();
-  assert.equal(fallbackData.modes.at(-1), 'local', 'backup voice is explicitly labelled');
+  assert.equal(fallbackData.modes.length, 0, 'queued backup speech is not counted as playback');
   assert.equal(fallbackData.issues.at(-1), 'unavailable');
   localCalls.at(-1).options.onWord(0); interval();
+  assert.equal(fallbackData.modes.at(-1), 'local', 'first speech callback starts playback timing');
   assert.ok(fallbackData.progress.at(-1).time > 0);
   for (let i = 0; i < 10; i++) interval();
   assert.ok(fallbackData.progress.at(-1).time > .2, 'backup captions continue smoothly without further native boundary events');
@@ -139,6 +148,7 @@ function interval() { [...timers.values()].forEach(fn => fn()); }
     await tick();
     assert.equal(failure.issues.at(-1), status === 'untrusted-provider-detail' ? 'unavailable' : status,
       'safe account/permission categories survive the fallback');
+    localCalls.at(-1).options.onWord(0);
     assert.equal(failure.modes.at(-1), 'local');
     assert.equal(JSON.stringify(failure.issues).includes('Untrusted'), false);
     localCalls.at(-1).job.resolve(true); await tick();
@@ -149,6 +159,7 @@ function interval() { [...timers.values()].forEach(fn => fn()); }
   const slowRequest = requests.at(-1);
   [...deadlines.values()].forEach(fn => fn()); await tick();
   assert.equal(slowRequest.signal.aborted, true, 'stalled preparation aborts its network request');
+  localCalls.at(-1).options.onWord(0);
   assert.equal(timeoutData.modes.at(-1), 'local');
   slowRequest.job.resolve(fixture('Late')); await tick();
   assert.notEqual(timeoutData.text.at(-1), 'Late', 'a response after timeout cannot replace backup speech');

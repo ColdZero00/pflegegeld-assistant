@@ -9,7 +9,7 @@ compared with the case's target level and with the hours its gold facts give.
     python scripts/eval_cases.py --oracle        # gold facts instead of a model: checks cases and runner
     python scripts/eval_cases.py --no-fast       # big model only (fast path off), for comparison
 
-Writes a JSON report to logs/eval/. Needs the configured chat model (for example Ollama with
+Writes a JSON report (case answers are fictional) to logs/eval/. Needs the configured chat model (for example Ollama with
 qwen3:8b); the oracle mode needs none.
 """
 from __future__ import annotations
@@ -119,15 +119,33 @@ def run_case(case: dict, verbose: bool) -> dict:
             reply = turn(choose_answer(case, session, asked, reply))
         result = client.get(f"/api/assessment/{session['id']}/estimate", headers=headers).json() \
             if session["phase"] == "completed" else None
-        log = [json.loads(line) for file in (Path(settings.session_log_dir)).glob("*.jsonl")
-               for line in file.read_text(encoding="utf-8").splitlines() if session["id"][:8] in file.name]
-        engines = [event.get("engine") for event in log if event.get("event") == "turn" and event.get("question_id")]
+        engines = list(TIER_LOG)
+        TIER_LOG.clear()
         answers = session.get("answers", {})
     return {"turns": turns, "estimate": result, "answers": answers, "engines": engines,
             "seconds": round(time.monotonic() - started, 1), "completed": session["phase"] == "completed"}
 
 
 _APP = None
+# Which tier decided each answer, recorded in this process only (no conversation is written to disk).
+TIER_LOG: list[str] = []
+
+
+def watch_tiers():
+    from app import fast_path, implications
+    def wrap(module, name, label):
+        original = getattr(module, name)
+        def watched(*args, **kwargs):
+            result = original(*args, **kwargs)
+            if result is not None:
+                TIER_LOG.append(label)
+            return result
+        setattr(module, name, watched)
+    wrap(implications, "confirmed", "implication")
+    wrap(fast_path, "rules", "rules")
+    wrap(fast_path, "bank", "answer_bank")
+    wrap(fast_path, "fast_model", "fast_model")
+    wrap(chat, "propose", "large_model")
 
 
 def chat_app():
@@ -150,9 +168,7 @@ def main():
         cases = [case for case in cases if case["id"] in args.case]
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
     settings.warmup_models = settings.speech_prepare = settings.speech_prewarm = False
-    settings.session_log = True
     settings.debug_timing_console = False
-    settings.session_log_dir = str(ROOT / "logs" / "eval" / stamp)
     if args.no_fast or args.oracle:
         settings.fast_engine = False
     current_case: dict = {}
@@ -161,6 +177,7 @@ def main():
         settings.chat_provider = "local"
         chat.chat_providers.configured = lambda: True
         chat.propose = lambda snapshot, text: chat.Proposal(action="save", facts=gold_facts(current_case, snapshot.question_id))
+    watch_tiers()
 
     print(f"{'case':5} {'target':>6} {'gold':>9} {'agent':>11}  {'ok':3} {'time':>6}  engines / differences")
     rows = []

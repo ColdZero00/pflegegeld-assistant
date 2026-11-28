@@ -27,6 +27,7 @@ def logged(monkeypatch, tmp_path):
     monkeypatch.setattr(route, "conversation", Conversation())
 
     def entries():
+        debug_log.flush()
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
     with TestClient(app) as client:
         yield client, entries, path
@@ -61,11 +62,11 @@ def test_audio_turn_logs_each_step_without_content(logged, monkeypatch):
     monkeypatch.setattr(chat, "propose", propose)
     response = client.post(base + "/audio-turn", content=b"synthetic audio", headers={
         **headers, "Content-Type": "audio/webm", "X-Session-Revision": str(snapshot["revision"]),
-        "X-Command-Id": "voice", "X-Client-Request-Id": "c-123"})
+        "X-Command-Id": "voice", "X-Client-Request-Id": "a123abcd"})
     assert response.status_code == 200
     assert "asr;dur=" in response.headers["Server-Timing"] and "openai;dur=" in response.headers["Server-Timing"]
     entry = [item for item in entries() if item["route"] == "/api/assessment/{id}/audio-turn"][-1]
-    assert entry["status"] == 200 and entry["client_request_id"] == "c-123"
+    assert entry["status"] == 200 and entry["client_request_id"] == "a123abcd"
     assert entry["request_id"] == response.headers["X-Request-Id"]
     names = [step["name"] for step in entry["steps"]]
     for name in ("upload", "asr", "asr_inference", "conversation", "privacy_filter", "openai"):
@@ -97,26 +98,27 @@ def test_failed_step_is_named_with_reason(logged, monkeypatch):
 
 def test_client_events_are_logged_and_free_text_is_rejected(logged):
     client, entries, _ = logged
-    event = {"type": "request", "name": "audio-turn", "at_ms": 1200.5, "client_request_id": "c-9",
+    event = {"type": "request", "name": "audio-turn", "at_ms": 1200.5, "client_request_id": "a123abcd",
              "error": "TypeError", "outcome": "network_error", "online": True,
              "durations": {"request_ms": 101234.0}, "server_timing": {"total": 99000.0}}
-    assert client.post("/api/debug/client-log", json={"page_id": "p1", "events": [event]}).status_code == 204
+    assert client.post("/api/debug/client-log", json={"page_id": "abcd1234", "events": [event]}).status_code == 204
     logged_event = entries()[-1]
     assert logged_event["source"] == "client" and logged_event["outcome"] == "network_error"
     assert logged_event["durations"]["request_ms"] == 101234.0
-    rejected = client.post("/api/debug/client-log", json={"page_id": "p1", "events": [
+    rejected = client.post("/api/debug/client-log", json={"page_id": "abcd1234", "events": [
         {**event, "outcome": "my mother needs help"}]})
     assert rejected.status_code == 422 and "mother" not in rejected.text
-    assert client.post("/api/debug/client-log", json={"page_id": "p1", "events": [
+    assert client.post("/api/debug/client-log", json={"page_id": "abcd1234", "events": [
         {**event, "transcript": "x"}]}).status_code == 422
 
 
-def test_quiet_polling_is_not_logged_and_logging_can_be_disabled(logged, monkeypatch):
+def test_polling_has_arrival_and_completion_and_logging_can_be_disabled(logged, monkeypatch):
     client, entries, path = logged
     base, headers, _, _ = begin(client)
     before = len(entries())
     assert client.get(base, headers=headers).status_code == 200
-    assert len(entries()) == before
+    assert len(entries()) > before
+    before = len(entries())
     monkeypatch.setattr(settings, "debug_timing", False)
     client.post("/api/assessment/start", json={"lang": "en", "consent": True})
     assert len(entries()) == before

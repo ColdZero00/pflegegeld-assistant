@@ -50,3 +50,10 @@ The legacy `App.tsx`, `api.ts`, `types.ts` and `useSpeech.ts` remain separate. C
 Sessions, recordings, generated audio and transcripts are not written to localStorage or IndexedDB. Invitation access is read from the URL fragment and sent as `X-Demo-Access`; session tokens stay in memory and are sent as bearer headers. Closing or cancelling releases active recording/playback resources. Downloaded PDFs remain on the user's device.
 
 Unit checks simulate browser audio and provider responses. They do not replace a live ElevenLabs generation or phone/browser microphone test. See [validation limits](../docs/10-interview-implementation.md#validation-and-remaining-scope).
+
+
+
+Timing collection follows the backend's DEBUG_TIMING flag, supplied in hosted HTML before
+JavaScript runs. Disabled clients do not collect or upload telemetry. Events use the shared
+allowlist in shared/timing-vocabulary.json; text, audio, transcripts and DOM labels are never
+included. See [timing logs](../docs/17-timing-logs.md). The old disk-based Q&A panel was removed.

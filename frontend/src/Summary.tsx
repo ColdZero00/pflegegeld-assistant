@@ -47,9 +47,9 @@ export function SummarySheet({ session, access, lang, onDownload, onFinish, busy
         <span>{summarizeAnswer(answer!, lang)[0]}</span>
       </div>;
     })}</div>
-    <button className="g-primary" disabled={busy} onClick={onDownload}>{t.download}</button>
+    <button className="g-primary" data-timing-action="download" disabled={busy} onClick={onDownload}>{t.download}</button>
     <button className="g-secondary" disabled={busy} onClick={() => void share()}>{t.share}</button>
     {status && <p className="g-small">{status}</p>}
-    <button className="g-text-button" onClick={onFinish}>{t.finish}</button>
+    <button className="g-text-button" data-timing-action="finish" onClick={onFinish}>{t.finish}</button>
   </section>;
 }

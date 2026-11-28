@@ -16,6 +16,7 @@ import re
 import yaml
 
 from .assessment_models import Facts, SessionSnapshot
+from . import debug_log
 from .config import REPO_ROOT
 from .subject import is_self
 
@@ -61,17 +62,18 @@ def normalize(text: str) -> tuple[str, frozenset, frozenset]:
 
 @lru_cache(maxsize=1)
 def load(path: Path = BANK_FILE) -> tuple[Example, ...]:
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    examples = []
-    for entry in data.get("entries", []):
-        Facts.model_validate(entry["facts"])  # a broken entry fails loudly at startup and in tests
-        for key, (lang, person) in {"de_self": ("de", "self"), "de_other": ("de", "other"),
-                                    "en_self": ("en", "self"), "en_other": ("en", "other")}.items():
-            for text in entry.get(key) or []:
-                normalized, tokens, negations = normalize(text)
-                examples.append(Example(entry["q"], entry["focus"], lang, person, text, normalized, tokens, negations,
-                                        dict(entry["facts"])))
-    return tuple(examples)
+    with debug_log.step("answer_bank_load"):
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        examples = []
+        for entry in data.get("entries", []):
+            Facts.model_validate(entry["facts"])  # a broken entry fails loudly at startup and in tests
+            for key, (lang, person) in {"de_self": ("de", "self"), "de_other": ("de", "other"),
+                                        "en_self": ("en", "self"), "en_other": ("en", "other")}.items():
+                for text in entry.get(key) or []:
+                    normalized, tokens, negations = normalize(text)
+                    examples.append(Example(entry["q"], entry["focus"], lang, person, text, normalized, tokens, negations,
+                                            dict(entry["facts"])))
+        return tuple(examples)
 
 
 def similarity(answer: str, example: Example) -> float:

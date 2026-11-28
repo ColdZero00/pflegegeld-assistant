@@ -4,7 +4,7 @@ from typing import Annotated, Callable
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from . import assessment
+from . import assessment, debug_log
 from .assessment_models import (AnswerRequest, AssessmentConfig, Command, ConfirmSectionRequest, LanguageRequest,
                                 RepeatSectionRequest, SessionSnapshot, StartRequest, StartResponse, UnknownRequest)
 from .assessment_report import build_assessment_pdf
@@ -36,7 +36,9 @@ def error_headers(error: assessment.AssessmentError) -> dict[str, str]:
 def _call(response: Response, action: Callable):
     response.headers.update(NO_STORE)
     try:
-        return action()
+        result = action()
+        debug_log.mark("response_ready")
+        return result
     except assessment.AssessmentError as error:
         raise HTTPException(error.status_code, error.detail, headers=error_headers(error)) from None
 
@@ -61,8 +63,6 @@ def configuration(response: Response):
 @router.post("/start", response_model=StartResponse, status_code=201)
 def start(req: StartRequest, response: Response):
     result = _call(response, lambda: assessment.store.create(req.lang))
-    from . import session_log
-    session_log.write(result.session.id, "start", lang=req.lang, **session_log.model_info())
     return result
 
 
@@ -116,7 +116,8 @@ def estimate(session_id: str, token: Token, response: Response):
 
 @router.get("/{session_id}/report")
 def report(session_id: str, token: Token, response: Response):
-    pdf = _call(response, lambda: build_assessment_pdf(assessment.store.get(session_id, token)))
+    with debug_log.step("report_build"):
+        pdf = _call(response, lambda: build_assessment_pdf(assessment.store.get(session_id, token)))
     return Response(content=pdf, media_type="application/pdf", headers={
         **NO_STORE, "Content-Disposition": 'attachment; filename="pflegebedarfsbericht.pdf"'})
 
@@ -127,7 +128,6 @@ def finish(session_id: str, token: Token, response: Response):
     from .conversation import conversation
     conversation.delete(session_id)
     audio_turns.delete(session_id)
-    from . import session_log
-    session_log.write(session_id, "end")
-    session_log.forget(session_id)
+    from . import speech_cache
+    speech_cache.delete_session(session_id)
     return Response(status_code=204, headers=NO_STORE)

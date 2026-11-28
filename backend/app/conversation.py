@@ -21,7 +21,8 @@ from pydantic import Field, ValidationError
 from . import assessment, debug_log
 from .assessment_models import Command, Facts, Localized, Model, SessionSnapshot, Subject
 from .config import settings
-from . import chat_providers, fast_path, implications, session_log
+from . import chat_providers, fast_path, implications
+
 from .privacy_guard import PrivacyBlocked, mask_local, sanitize_for_external
 from .subject import RELATIONS, Subject as _SubjectModel, classify as classify_subject, describe, is_self, \
     normalize, relations_in, same_person, source_for
@@ -66,9 +67,12 @@ def _prepare_next_turn(snapshot: SessionSnapshot):
     """Work for the next answer that does not depend on it, done while the user is talking."""
     text = _known_json(snapshot)
     if text and snapshot.phase == "interview" and settings.is_external("chat"):
+        parent, queued_at = debug_log.capture_parent(), debug_log.clock()
         def run():
             try:
-                _filter_known(text)
+                with debug_log.work("context_prepare", parent, queued_at=queued_at):
+                    with debug_log.step("chat_context_privacy"):
+                        _filter_known(text)
             except Exception:
                 pass  # The next turn filters again and reports any problem.
         _background.submit(run)
@@ -670,7 +674,8 @@ def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
     # Re-filter ALL patient-derived context, not just the newest utterance
     # (usually already done in the background after the previous turn).
     known_text = _known_json(snapshot)
-    safe_known = _filter_known(known_text) if known_text else "{}"
+    with debug_log.step("chat_context_privacy"):
+        safe_known = _filter_known(known_text) if known_text else "{}"
     subject = ({"about": "the user themselves"} if is_self(snapshot.subject) else
                {"about": "another person", "phrase": describe(snapshot.subject, snapshot.lang),
                 "relation": snapshot.subject.relation or "person"})
@@ -695,17 +700,20 @@ def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
     attempts = 2  # one quiet retry: a malformed reply is usually fine the second time
     for attempt in range(1, attempts + 1):
         try:
+            debug_log.note(attempt=attempt)
             with debug_log.step("openai" if settings.chat == "openai" else f"chat_{settings.chat}"):
                 arguments = chat_providers.call_tool(INSTRUCTIONS, user_message, tool)
             # Do not expose or retain provider-generated identifiers either.
             try:
-                safe_result = sanitize_for("chat", arguments)
+                with debug_log.step("chat_output_privacy"):
+                    safe_result = sanitize_for("chat", arguments)
             except PrivacyBlocked:
                 # The already-filtered request was sent; do not label a rejected
                 # provider reply as a pre-request privacy block.
                 debug_log.note(chat_failure="privacy_filter_on_reply", chat_attempts=attempt)
                 raise assessment.AssessmentError(502, "The assistant's reply could not be verified. Please try again.", "assistant_failed") from None
-            return _parse_proposal(safe_result)
+            with debug_log.step("chat_parse"):
+                return _parse_proposal(safe_result)
         except PrivacyBlocked:
             raise
         except httpx.HTTPStatusError as error:
@@ -859,31 +867,16 @@ class Conversation:
         _prepare_speech(response)
 
     def turn(self, session_id: str, token: str, req: TurnRequest, *, spoken: bool = False) -> TurnResponse:
-        """One answer, logged with the question it answered (logs/sessions, see session_log.py)."""
-        before = assessment.store.get(session_id, token)
-        started = time.monotonic()
-        entry = {"input": "voice" if spoken else "text", "question_id": before.question_id, "phase": before.phase,
-                 "asked": session_log.last_prompt(session_id), "answer": req.text, **session_log.model_info()}
-        _engine.set("")
+        """Process an answer in RAM; never persist the conversation to a log."""
+        marker = _engine.set("")
         try:
-            response = self._turn(session_id, token, req)
-        except Exception as error:
-            session_log.write(session_id, "turn_failed", **entry, ms=round((time.monotonic() - started) * 1000),
-                              status=getattr(error, "status_code", 500), reason=getattr(error, "reason", None)
-                              or type(error).__name__)
-            raise
-        after = response.session
-        answer = after.answers.get(before.question_id) if before.question_id else None
-        engine = _engine.get() or "local_rules"
-        entry["engine"] = engine
-        if engine in ("rules", "answer_bank", "fast_model"):
-            entry["model"] = settings.fast_llm_model if engine == "fast_model" else engine
-        session_log.write(session_id, "turn", **entry, ms=round((time.monotonic() - started) * 1000),
-                          reply=response.reply, next_question_id=after.question_id, next_phase=after.phase,
-                          status=answer.status if answer else None,
-                          facts=answer.facts.model_dump(exclude_none=True, exclude={"source_quote"}) if answer else None)
-        session_log.asked(session_id, response.reply)
-        return response
+            with debug_log.step("conversation_turn"):
+                return self._turn(session_id, token, req)
+        finally:
+            debug_log.note(engine=_engine.get() or "local_rules")
+            _engine.reset(marker)
+
+
 
     def skip(self, session_id: str, token: str, req: "SkipRequest") -> TurnResponse:
         """The person skips the question or says they don't know: recorded as unknown, then move on."""
@@ -902,9 +895,6 @@ class Conversation:
         if settings.warm_replies:
             reply = _join(bridge, reply)
         current = assessment.store.touch(session_id, token, expected_revision=after.revision)
-        session_log.write(session_id, "skip", kind=req.kind, question_id=snapshot.question_id,
-                          asked=session_log.last_prompt(session_id), reply=reply, next_question_id=current.question_id)
-        session_log.asked(session_id, reply)
         return TurnResponse(session=current, reply=reply, redacted_text="", privacy_redacted=False)
 
     def _turn(self, session_id: str, token: str, req: TurnRequest) -> TurnResponse:
@@ -948,23 +938,33 @@ class Conversation:
             # big model is needed.
             local_text = mask_local(req.text)
             previous_answer = snapshot.answers.get(snapshot.question_id)
-            implied = implications.confirmed(snapshot, local_text)
-            fast = (fast_path.FastResult("implication", "save", implied, "") if implied else None) \
-                or fast_path.rules(snapshot, local_text) or fast_path.bank(snapshot, local_text) or fast_path.fast_model(
-                snapshot, local_text, previous_answer.facts if previous_answer else None)
+            with debug_log.step("implication"):
+                implied = implications.confirmed(snapshot, local_text)
+            fast = fast_path.FastResult("implication", "save", implied, "") if implied else None
+            if fast is None:
+                with debug_log.step("fast_rules"):
+                    fast = fast_path.rules(snapshot, local_text)
+            if fast is None:
+                with debug_log.step("answer_bank"):
+                    fast = fast_path.bank(snapshot, local_text)
+            if fast is None:
+                fast = fast_path.fast_model(snapshot, local_text, previous_answer.facts if previous_answer else None)
+
             if fast:
-                safe_text = local_text if not settings.is_external("chat") else sanitize_for("chat", req.text)
+                with debug_log.step("chat_input_privacy"):
+                    safe_text = local_text if not settings.is_external("chat") else sanitize_for("chat", req.text)
                 result = Proposal(action=fast.action, bridge=fast.bridge, facts=fast.facts)
                 _engine.set(fast.engine)
             else:
-                safe_text = sanitize_for("chat", req.text)
+                with debug_log.step("chat_input_privacy"):
+                    safe_text = sanitize_for("chat", req.text)
+                _engine.set("large_model")
                 marker = _prefiltered.set(safe_text)
                 try:
                     result = propose(snapshot, safe_text)
                 finally:
                     _prefiltered.reset(marker)
-                _engine.set("large_model")
-            debug_log.note(engine=_engine.get())
+
             if assessment.store.get(session_id, token).revision != snapshot.revision:
                 raise assessment.AssessmentError(409, "The interview changed while the assistant was replying. Please review the current question.")
             # Facts are proposals; the session FSM alone decides whether to

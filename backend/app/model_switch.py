@@ -7,11 +7,10 @@ until the server restarts; `.env` is never changed. Turn it off with MODEL_SWITC
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException
 from pydantic import Field
 
-from . import assessment, chat_providers, session_log
-from .assessment_api import NO_STORE, Token
+from . import chat_providers
 from .assessment_models import Model
 from .config import settings
 from .privacy_guard import ready_for
@@ -105,19 +104,3 @@ def switch_models(choice: ModelChoice):
     if choice.fast_model is not None:
         settings.fast_llm_model = choice.fast_model
     return _state()
-
-
-session_router = APIRouter(prefix="/api/debug/sessions", tags=["debug"])
-
-
-@session_router.get("/{session_id}/log")
-def session_events(session_id: str, token: Token, response: Response):
-    """The exact questions and answers of the caller's own session (developer page only)."""
-    if not settings.model_switch or not settings.session_log:
-        raise HTTPException(404, "Not found")
-    try:
-        assessment.store.get(session_id, token)
-    except assessment.AssessmentError as error:
-        raise HTTPException(error.status_code, error.detail) from None
-    response.headers.update(NO_STORE)
-    return {"events": session_log.read(session_id)}

@@ -1,4 +1,4 @@
-import { logEvent, newRequestId, parseServerTiming } from "./debugLog";
+import { configureTiming, logEvent, newRequestId, parseServerTiming, resourceTimings, timingContext, timingEnabled, timingNow } from "./debugLog";
 import type { AssistantAudio, AssessmentConfig, CareEstimate, AssessmentSession, ConversationTurn, Facts, Language, SessionAccess, Source } from "./assessmentTypes";
 
 const base = "/api/assessment";
@@ -27,50 +27,76 @@ type Body = "json" | "blob" | "none";
  * browser waited, how much of that the server spent, and where a failure happened.
  */
 async function timed<T>(name: string, url: string, init: RequestInit, body: Body): Promise<T> {
-  const id = newRequestId(), started = performance.now();
+  const collect = timingEnabled(), id = newRequestId(), started = timingNow(), context = timingContext();
   const headers = new Headers(init.headers);
-  headers.set("X-Client-Request-Id", id);
-  const uploadBytes = init.body instanceof Blob ? init.body.size : typeof init.body === "string" ? init.body.length : undefined;
-  const base = { type: "request" as const, name, client_request_id: id, ...(uploadBytes !== undefined ? { counts: { upload_bytes: uploadBytes } } : {}) };
+  if (collect) {
+    headers.set("X-Client-Request-Id", id);
+    headers.set("X-Page-Id", context.page_id!);
+    if (context.interaction_id) headers.set("X-Interaction-Id", context.interaction_id);
+  }
+  const uploadBytes = collect ? init.body instanceof Blob ? init.body.size :
+    typeof init.body === "string" ? new TextEncoder().encode(init.body).length : undefined : undefined;
+  const base = { type: "request" as const, name, client_request_id: id || undefined,
+    purpose: headers.get("X-Speech-Purpose") === "filler" ? "filler" as const : name === "speech" ? "reply" as const : undefined,
+    interaction_id: context.interaction_id, started_ms: started,
+    ...(uploadBytes !== undefined ? { counts: { upload_bytes: uploadBytes } } : {}) };
+  if (collect) logEvent({ ...base, type: "milestone", outcome: "request" });
   let response: Response;
   try {
     response = await fetch(url, { ...init, headers });
   } catch (cause) {
     const aborted = cause instanceof DOMException && cause.name === "AbortError";
-    logEvent({ ...base, outcome: aborted ? "aborted" : "network_error", error: cause instanceof Error ? cause.name : "unknown",
-      durations: { request_ms: performance.now() - started } });
+    if (collect) logEvent({ ...base, outcome: aborted ? "aborted" : "network_error",
+      error: cause instanceof Error ? cause.name : "unknown", durations: { request_ms: timingNow() - started } });
     if (aborted) throw cause;
     throw new NetworkFailure("request", id);
   }
-  const headersAt = performance.now();
-  const serverTiming = parseServerTiming(response.headers.get("Server-Timing"));
-  const details = (outcome: string, extra: Record<string, number> = {}) => {
-    const total = performance.now() - started;
-    const durations: Record<string, number> = { request_ms: total, until_headers_ms: headersAt - started, ...extra };
-    // What the browser waited beyond the server's own processing: network, tunnel, queuing.
-    if (serverTiming.total !== undefined) durations.network_ms = Math.max(0, headersAt - started - serverTiming.total);
-    logEvent({ ...base, status: response.status, outcome, server_timing: serverTiming, durations,
+  const headersAt = timingNow();
+  const flag = response.headers.get("X-Timing-Enabled");
+  if (flag !== null) configureTiming(flag === "true");
+  const serverTiming = collect ? parseServerTiming(response.headers.get("Server-Timing")) : {};
+  const requestId = response.headers.get("X-Request-Id") ?? undefined;
+  let bodyMs = 0, parseMs = 0, downloadBytes = 0, parsing = false;
+  const details = (outcome: string) => {
+    if (!collect || !timingEnabled()) return;
+    const durations: Record<string, number> = { request_ms: timingNow() - started,
+      until_headers_ms: headersAt - started, body_ms: bodyMs, parse_ms: parseMs,
+      ...resourceTimings(url, started) };
+    // Residual until headers: combines network/proxy/browser delay; never label it pure network time.
+    if (serverTiming.total !== undefined) durations.headers_residual_ms = Math.max(0, headersAt - started - serverTiming.total);
+    logEvent({ ...base, request_id: requestId, status: response.status, outcome, server_timing: serverTiming,
+      counts: { ...base.counts, download_bytes: downloadBytes }, durations,
       reason: response.headers.get("X-Error-Reason") ?? response.headers.get("X-Speech-Status") ?? response.headers.get("X-Privacy-Status") ?? undefined });
   };
+  let value: unknown;
+  try {
+    if (collect && timingEnabled()) {
+      const bytes = body === "none" && response.ok ? undefined : await response.arrayBuffer();
+      bodyMs = timingNow() - headersAt;
+      downloadBytes = bytes?.byteLength ?? 0;
+      const parseStarted = timingNow();
+      parsing = true;
+      value = body === "blob" && response.ok ? new Blob([bytes!], { type: response.headers.get("Content-Type") ?? "" }) :
+        bytes?.byteLength ? JSON.parse(new TextDecoder().decode(bytes)) : undefined;
+      parseMs = timingNow() - parseStarted;
+    } else {
+      value = body === "none" && response.ok ? undefined : body === "blob" && response.ok ? await response.blob() : await response.json();
+    }
+  } catch (cause) {
+    if (response.ok) {
+      details(parsing ? "parse_failed" : "body_failed");
+      if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
+      throw new NetworkFailure("response_body", id);
+    }
+  }
   if (!response.ok) {
-    let detail = "";
-    try {
-      const parsed = await response.json();
-      if (typeof parsed.detail === "string") detail = parsed.detail;
-    } catch { /* An upstream error (proxy, tunnel) might not be JSON. */ }
     details("http_error");
-    throw new AssessmentError(response.status, detail || `Request failed (${response.status}).`,
+    const detail = value && typeof value === "object" && "detail" in value && typeof value.detail === "string" ? value.detail : "";
+    throw new AssessmentError(response.status, detail || "Request failed (" + response.status + ").",
       response.headers.get("X-Privacy-Status"), response.headers.get("X-Speech-Status"), response.headers.get("X-Error-Reason"), id);
   }
-  try {
-    const value = body === "json" ? await response.json() : body === "blob" ? await response.blob() : undefined;
-    details("ok", { body_ms: performance.now() - headersAt });
-    return value as T;
-  } catch (cause) {
-    details("body_failed", { body_ms: performance.now() - headersAt });
-    if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
-    throw new NetworkFailure("response_body", id);
-  }
+  details("ok");
+  return value as T;
 }
 
 export function accessHeaders(access: SessionAccess): Record<string, string> {
@@ -86,10 +112,11 @@ export async function getAssessmentConfig(): Promise<AssessmentConfig> {
   return timed("config", `${base}/config`, { headers: demoHeaders(), cache: "no-store" }, "json");
 }
 
-export async function getAssistantAudio(access: SessionAccess, revision: number, text: string, signal: AbortSignal): Promise<AssistantAudio> {
+export async function getAssistantAudio(access: SessionAccess, revision: number, text: string, signal: AbortSignal,
+  purpose: "reply" | "filler" = "reply"): Promise<AssistantAudio> {
   return timed("speech", `${base}/${access.id}/speech`, {
     method: "POST", signal,
-    headers: { ...accessHeaders(access), "Content-Type": "application/json" },
+    headers: { ...accessHeaders(access), "Content-Type": "application/json", "X-Speech-Purpose": purpose },
     body: JSON.stringify({ revision, text }),
   }, "json");
 }

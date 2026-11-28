@@ -72,18 +72,20 @@ async def speech(session_id: str, req: SpeechRequest, request: Request, token: T
                     _current(session_id, token, req.revision)
                 result = prepared.result() if isinstance(prepared, asyncio.Future) else prepared
             _current(session_id, token, req.revision)
+            debug_log.mark("response_ready")
             return result
         slot = _synthesis_slots.acquire(blocking=False)
         if not slot:
             raise SynthesisUnavailable("Speech playback is busy. Please read the displayed text.", 429)
         # Assistant replies can repeat a person's words. Filter every utterance,
         # including greetings and error messages, before constructing a socket.
-        safe = await run_in_threadpool(_filter, req.text)
+        with debug_log.step("tts_privacy_input"):
+            safe = await run_in_threadpool(_filter, req.text)
         _current(session_id, token, req.revision)
         if await request.is_disconnected():
             raise assessment.AssessmentError(499, "The speech request was cancelled.")
-        generation = asyncio.create_task(synthesize_filtered(safe, snapshot.lang))
         with debug_log.step("elevenlabs" if settings.tts == "elevenlabs" else f"tts_{settings.tts}"):
+            generation = asyncio.create_task(synthesize_filtered(safe, snapshot.lang))
             while True:
                 done, _ = await asyncio.wait({generation}, timeout=0.25)
                 if await request.is_disconnected():
@@ -95,13 +97,15 @@ async def speech(session_id: str, req: SpeechRequest, request: Request, token: T
         # Provider-normalized characters are also untrusted. Refuse
         # playback if the local filter detects any new identifier,
         # since replacing captions alone would leave it in the audio.
-        verified = await run_in_threadpool(_filter, result.text)
+        with debug_log.step("tts_privacy_output"):
+            verified = await run_in_threadpool(_filter, result.text)
         if verified != result.text:
             raise PrivacyBlocked("privacy_filter_failed")
         speech_cache.store(req.text, snapshot.lang, scope, result)
         _current(session_id, token, req.revision)
         if await request.is_disconnected():
             raise assessment.AssessmentError(499, "The speech request was cancelled.")
+        debug_log.mark("response_ready")
         return result
     except PrivacyBlocked as error:
         raise HTTPException(error.status_code, error.detail, headers={

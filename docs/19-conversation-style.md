@@ -62,14 +62,13 @@ as unknown and move on (`POST /api/assessment/{id}/skip` with `kind` `skip` or `
   (folds itself after Apply), a progress tab per question (status, ability, frequency, missing items,
   clarification used), and the timings. All of them can be folded.
 
-## Session log (`logs/sessions/`)
+## Content-free diagnostics
 
-Each session writes one JSON-lines file with `start`, `turn`, `skip`, `turn_failed` and `end` events.
-For each answer it records what the assistant asked, the person's exact words (`input`: text or voice
-transcript), the reply, the next question, the recorded facts, the model in use and the time taken.
-The files contain personal data: they stay on the laptop, are ignored by Git, and are meant for test
-sessions. `SESSION_LOG=false` turns the log off. Read one with, for example:
-`python -c "import json,sys;[print(json.loads(l).get('asked'),'->',json.loads(l).get('answer')) for l in open(sys.argv[1],encoding='utf-8')]" logs/sessions/<file>.jsonl`
+Conversation-content logging has been removed. Questions, answers, transcripts, facts and replies
+stay in the active UI/RAM session and are never written to logs or exported as a diagnostic CSV.
+The old SESSION_LOG flag and /api/debug/sessions/{id}/log endpoint no longer enable content capture.
+Use the content-free [timing log](17-timing-logs.md) and engine statistics instead.
+DEBUG_TIMING=false disables timing collection on both server and browser after restart/reload.
 
 ## Follow-up questions invite a story
 
@@ -111,5 +110,4 @@ Without microphone permission the page switches to the keyboard by itself.
   feels like a score. It has the PDF download and "Teilen / per E-Mail senden": phones open the share
   menu with the PDF attached; otherwise the mail app opens with the summary as text.
 - **Developer page `/dev`** (`DevShell.tsx`): the real app in a phone frame, with foldable panels next to it:
-  model and voice, progress per question, session log with the exact answers (`GET /api/debug/sessions/{id}/log`,
-  needs the session's own token), and timings. On a phone the panels sit below the app.
+  model and voice, progress per question and content-free timings. On a phone the panels sit below the app.

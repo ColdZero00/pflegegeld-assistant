@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { AssessmentError, getAssistantAudio } from "./assessmentApi";
-import { logEvent } from "./debugLog";
+import { logEvent, timingContext, timingNow } from "./debugLog";
 import type { AssistantAudio, Language, SessionAccess } from "./assessmentTypes";
 import { useLocalSpeech } from "./useLocalSpeech";
 
@@ -11,6 +11,7 @@ interface SpeakOptions {
   access: SessionAccess | null;
   revision: number;
   remote: boolean;
+  purpose?: "reply" | "filler";
   onText: (text: string) => void;
   onProgress: (progress: CaptionProgress) => void;
   onMode: (mode: SpeechMode) => void;
@@ -89,11 +90,22 @@ export function useAssistantSpeech(lang: Language) {
     const current = sequence.current;
     return new Promise((resolve) => {
       let settled = false;
-      const active: Task = { abort: new AbortController(), cancel: () => settle(null) };
+      const interaction_id = timingContext().interaction_id;
+      const record: typeof logEvent = event => logEvent({ ...event, interaction_id, purpose: options.purpose ?? "reply" });
+      let playbackAt = 0;
+      const announce = (mode: SpeechMode) => {
+        playbackAt = timingNow();
+        record({ type: "speech", name: "playback_start", interaction_id, outcome: mode });
+        options.onMode(mode);
+      };
+      const active: Task = { abort: new AbortController(), cancel: () => settle(null, "cancelled") };
       const fresh = () => sequence.current === current && task.current === active && !active.abort.signal.aborted;
-      const settle = (mode: SpeechMode | null) => {
+      const settle = (mode: SpeechMode | null, outcome = "ok") => {
         if (settled) return;
         settled = true;
+        record({ type: "speech", name: mode ? "playback_end" : outcome === "cancelled" ? "playback_cancel" : "playback_failed",
+          interaction_id, outcome: mode ?? outcome,
+          durations: { playback_ms: playbackAt ? timingNow() - playbackAt : 0 } });
         if (active.frame !== undefined) window.cancelAnimationFrame(active.frame);
         if (active.timer !== undefined) window.clearInterval(active.timer);
         if (active.deadline !== undefined) window.clearTimeout(active.deadline);
@@ -113,9 +125,10 @@ export function useAssistantSpeech(lang: Language) {
         const ends = starts.map((start) => start + .1);
         let clock = 0;
         const words = [...spokenText.matchAll(/\S+/g)];
-        options.onMode("local");
+        let localStarted = false;
         const spoken = local.speak(spokenText, { onWord: (index) => {
           if (!fresh()) return;
+          if (!localStarted) { localStarted = true; announce("local"); }
           const match = words[index];
           if (!match) return;
           const before = Array.from(spokenText.slice(0, match.index)).length;
@@ -134,7 +147,7 @@ export function useAssistantSpeech(lang: Language) {
           options.onProgress({ time: starts.length * .028 + .1, starts, ends });
           settle("local"); return;
         }
-        options.onMode("text");
+        announce("text");
         clock = 0;
         options.onProgress({ time: clock, starts, ends });
         active.timer = window.setInterval(() => {
@@ -150,17 +163,23 @@ export function useAssistantSpeech(lang: Language) {
           let expired = false;
           try {
             const prepare = async () => {
-              const result = await getAssistantAudio(options.access!, options.revision, original, active.abort.signal);
+              const result = await getAssistantAudio(options.access!, options.revision, original, active.abort.signal, options.purpose);
               if (!fresh() || expired) return null;
-              const decodeStarted = performance.now();
+              const validationStarted = timingNow();
               validateAssistantAudio(result);
+              const base64Started = timingNow();
               const bytes = Uint8Array.from(atob(result.audio_base64), (character) => character.charCodeAt(0));
+              const decodeStarted = timingNow();
               const audio = context.current!;
               const buffer = await audio.decodeAudioData(bytes.buffer);
-              logEvent({ type: "speech", name: "decode", durations: { decode_ms: performance.now() - decodeStarted },
+              record({ type: "speech", name: "decode", interaction_id,
+                durations: { validation_ms: base64Started - validationStarted, base64_ms: decodeStarted - base64Started,
+                  decode_ms: timingNow() - decodeStarted },
                 counts: { audio_bytes: bytes.length } });
               if (!fresh() || expired) return null;
+              const resumeStarted = timingNow();
               await audio.resume();
+              record({ type: "speech", name: "decode", interaction_id, durations: { audio_resume_ms: timingNow() - resumeStarted } });
               if (!fresh() || expired) return null;
               return { result, audio, buffer };
             };
@@ -187,7 +206,7 @@ export function useAssistantSpeech(lang: Language) {
             const source = audio.createBufferSource();
             source.buffer = buffer; source.connect(audio.destination); active.source = source;
             const began = audio.currentTime;
-            options.onText(spokenText); options.onMode("elevenlabs");
+            options.onText(spokenText);
             options.onProgress({ time: 0, starts, ends });
             const tick = () => {
               if (!fresh()) return;
@@ -200,14 +219,15 @@ export function useAssistantSpeech(lang: Language) {
               options.onProgress({ time: Math.max(buffer.duration, ...ends) + .12, starts, ends });
               settle("elevenlabs");
             };
-            source.start(); active.frame = window.requestAnimationFrame(tick);
+            source.start(); announce("elevenlabs"); active.frame = window.requestAnimationFrame(tick);
             return;
           } catch (cause) {
             if (active.deadline !== undefined) { window.clearTimeout(active.deadline); active.deadline = undefined; }
             if (!fresh()) return;
             const status = cause instanceof AssessmentError ? cause.speechStatus : null;
             // Why the local backup voice is used instead of ElevenLabs.
-            logEvent({ type: "speech", name: "elevenlabs_fallback",
+            record({ type: "speech", name: "elevenlabs_fallback",
+              interaction_id,
               outcome: status ?? (expired ? "timeout" : cause instanceof Error ? cause.name : "unknown"),
               status: cause instanceof AssessmentError ? cause.status : undefined });
             options.onIssue?.(status === "voice_plan" || status === "billing" || status === "access" ? status : "unavailable");
@@ -219,7 +239,7 @@ export function useAssistantSpeech(lang: Language) {
           }
         }
         await fallback();
-      })().catch(() => { if (fresh()) settle(null); });
+      })().catch(() => { if (fresh()) settle(null, "failed"); });
     });
   }, [local.speak, stop]);
 

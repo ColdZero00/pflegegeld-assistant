@@ -42,12 +42,10 @@ def test_can_be_turned_off(client, monkeypatch):
     assert client.post("/api/debug/models", json={"chat": "local", "model": "x", "tts": "piper"}).status_code == 404
 
 
-def test_session_log_endpoint_needs_the_session_token(client):
+def test_session_content_log_endpoint_has_been_removed(client):
     created = client.post("/api/assessment/start", json={"consent": True, "lang": "de"}).json()
     session_id, token = created["session"]["id"], created["access_token"]
     client.post(f"/api/assessment/{session_id}/turn", headers={"Authorization": f"Bearer {token}"},
                 json={"revision": created["session"]["revision"], "command_id": "who", "text": "Über mich"})
-    assert client.get(f"/api/debug/sessions/{session_id}/log").status_code in (401, 403, 422)
-    body = client.get(f"/api/debug/sessions/{session_id}/log", headers={"Authorization": f"Bearer {token}"}).json()
-    assert [event["event"] for event in body["events"]][:2] == ["start", "turn"]
-    assert body["events"][1]["answer"] == "Über mich"
+    assert client.get(f"/api/debug/sessions/{session_id}/log").status_code == 404
+    assert client.get(f"/api/debug/sessions/{session_id}/log", headers={"Authorization": f"Bearer {token}"}).status_code == 404

@@ -14,6 +14,7 @@ import wave
 import httpx
 
 from .config import settings
+from . import debug_log
 
 _piper_lock = Lock()
 
@@ -45,7 +46,8 @@ def openai_speech(text: str, lang: str) -> bytes:
             "Authorization": f"Bearer {settings.openai_api_key}", "Content-Type": "application/json"},
             json={"model": settings.openai_tts_model, "voice": settings.openai_tts_voice, "input": text,
                   "response_format": "wav",
-                  "instructions": "Speak calmly and warmly, in " + ("Austrian German." if lang == "de" else "English.")})
+                  "instructions": "Speak calmly and warmly, in " + ("Austrian German." if lang == "de" else "English.")},
+            extensions=debug_log.http_extensions())
         response.raise_for_status()
         return response.content
 

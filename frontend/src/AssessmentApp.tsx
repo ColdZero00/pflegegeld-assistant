@@ -87,24 +87,25 @@ export default function AssessmentApp({ developer = false, onSession }: {
     speech.stop(); recorder.cancel(); setReading(false); setSpeakingId(null);
   }, [speech.stop, recorder.cancel]);
 
-  const narrate = useCallback(async (message: string) => {
+  const narrate = useCallback(async (message: string, purpose: "reply" | "filler" = "reply") => {
+    const waiting = currentInteraction();
     cancelNarration();
     const turn = generation.current;
     const id = push({ kind: "ask", text: message });
     setSpeakingId(id); setSpeechMode(null); setSpeechIssue(null); setReading(true);
-    await speech.speak(message, {
-      access: access.current, revision: canonical.current?.revision ?? 0, remote: remoteVoice.current,
+    const mode = await speech.speak(message, {
+      access: access.current, revision: canonical.current?.revision ?? 0, remote: remoteVoice.current, purpose,
       onText: (next) => { if (generation.current === turn) setItems((list) => list.map((item) => item.id === id && item.kind === "ask" ? { ...item, text: next } : item)); },
       onProgress: () => {},
       onMode: (next) => {
         if (generation.current !== turn) return;
         setSpeechMode(next);
         // The moment the person hears (or sees) the reply ends the wait being measured.
-        const waiting = currentInteraction();
-        if (waiting) { waiting.mark("voice_start"); waiting.end(`ok_${next}`); }
+        waiting?.playback(next, purpose);
       },
       onIssue: (next) => { if (generation.current === turn) setSpeechIssue(next); },
     });
+    if (mode === null && purpose === "reply") waiting?.end("cancelled");
     if (generation.current === turn) { setReading(false); setSpeakingId(null); }
   }, [cancelNarration, push, speech.speak]);
 
@@ -116,6 +117,8 @@ export default function AssessmentApp({ developer = false, onSession }: {
     return next.sections.flatMap((s) => s.questions).find((q) => q.id === next.question_id)?.prompt[lang] ?? t.greeting;
   }, [lang, t]);
   const reset = useCallback(() => {
+    currentInteraction()?.end("cancelled");
+    if (filler.current) { window.clearTimeout(filler.current.timer); filler.current = null; }
     operation.current++; cancelNarration(); upload.current?.abort(); upload.current = null;
     access.current = null; canonical.current = null; pending.current = false;
     carded.current = new Set(); setItems([]); setDecisions({});
@@ -162,7 +165,11 @@ export default function AssessmentApp({ developer = false, onSession }: {
   useEffect(() => {
     const onExit = () => { const current = access.current; reset(); if (current) void deleteAssessment(current, true).catch(() => {}); };
     window.addEventListener("pagehide", onExit);
-    return () => { window.removeEventListener("pagehide", onExit); cancelNarration(); };
+    return () => {
+      window.removeEventListener("pagehide", onExit);
+      if (filler.current) { window.clearTimeout(filler.current.timer); filler.current = null; }
+      cancelNarration();
+    };
   }, [cancelNarration, reset]);
   useEffect(() => {
     if (!started) return;
@@ -184,7 +191,7 @@ export default function AssessmentApp({ developer = false, onSession }: {
     const timer = window.setTimeout(() => {
       if (!filler.current) return;
       const text = t.fillers[fillerCount.current++ % t.fillers.length];
-      filler.current.playing = narrate(text);
+      filler.current.playing = narrate(text, "filler");
     }, 2500);
     filler.current = { timer, playing: null };
   }
@@ -214,6 +221,7 @@ export default function AssessmentApp({ developer = false, onSession }: {
       setServerSpeech(config.speech_available);
       remoteVoice.current = config.tts_available;
       if (!config.assistant_available) {
+        timing.end("unavailable");
         cancelNarration(); setStarted(false); setError(t.unavailable);
         setDevDetail(`assistant_available=false · privacy_filter_configured=${config.privacy_filter_configured} · check the chat key in .env or switch the model`);
         return;
@@ -268,6 +276,7 @@ export default function AssessmentApp({ developer = false, onSession }: {
       auto ? { idleMs: 25000, onIdle: () => setIdle(true) } : {});
   }
   function chooseInput(mode: "voice" | "text") {
+    currentInteraction()?.end("cancelled");
     setInputMode(mode); setIdle(false);
     try { window.localStorage.setItem("pflegegeld-input", mode); } catch { /* Not stored; this page still remembers it. */ }
     if (mode === "text") recorder.cancel();
@@ -317,7 +326,7 @@ export default function AssessmentApp({ developer = false, onSession }: {
     }
   }
   /** Section end: confirm the section, or talk the cards marked ✎ through again. */
-  async function review() {
+  async function review(automatic = false) {
     const current = access.current, snapshot = canonical.current;
     if (!current || !snapshot?.section_id || pending.current) return;
     const section = snapshot.sections.find((item) => item.id === snapshot.section_id);
@@ -326,6 +335,8 @@ export default function AssessmentApp({ developer = false, onSession }: {
     const work = ++operation.current;
     pending.current = true; setBusy(true); setError(""); cancelNarration();
     const timing = new Interaction(redo.length ? "review_repeat" : "review_confirm");
+    logEvent({ type: "action", name: redo.length ? "review_repeat" : "review_confirm",
+      outcome: automatic ? "auto" : "manual", interaction_id: timing.id });
     try {
       const next = redo.length ? await repeatAssessmentSection(current, snapshot.revision, snapshot.section_id, redo)
         : await confirmAssessmentSection(current, snapshot.revision, snapshot.section_id, {});
@@ -337,18 +348,23 @@ export default function AssessmentApp({ developer = false, onSession }: {
   }
   async function finish() {
     const current = access.current; reset();
-    if (current) { try { await deleteAssessment(current); } catch { /* Expiry is the fallback. */ } }
+    const timing = new Interaction("finish");
+    if (current) { try { await deleteAssessment(current); timing.end("ok"); }
+      catch { timing.end("failed"); /* Expiry is the fallback. */ } }
+    else timing.end("ok");
   }
   async function download() {
     if (!access.current || pending.current) return;
     const work = ++operation.current;
     pending.current = true; setBusy(true);
-    try { await downloadAssessmentReport(access.current); } catch (cause) { if (operation.current === work) await handleError(cause); }
+    const timing = new Interaction("download");
+    try { await downloadAssessmentReport(access.current); timing.end("ok"); } catch (cause) { if (operation.current === work) await handleError(cause); }
     finally { if (operation.current === work) { pending.current = false; setBusy(false); } }
   }
   async function switchLanguage(nextLanguage: Language) {
     if (nextLanguage === lang || pending.current || reading || recorder.recording || recorder.starting) return;
     speech.unlock();
+    const timing = new Interaction("language_switch");
     const current = access.current, snapshot = canonical.current;
     const rememberLanguage = () => {
       setLang(nextLanguage);
@@ -356,13 +372,15 @@ export default function AssessmentApp({ developer = false, onSession }: {
       url.searchParams.set("lang", nextLanguage);
       window.history.replaceState(null, "", url);
     };
-    if (!current || !snapshot) { cancelNarration(); rememberLanguage(); return; }
+    if (!current || !snapshot) { cancelNarration(); rememberLanguage(); timing.end("ok"); return; }
     const work = ++operation.current;
     pending.current = true; setBusy(true); cancelNarration();
     try {
       const next = await setAssessmentLanguage(current, snapshot.revision, nextLanguage);
       if (operation.current !== work || access.current?.id !== current.id) return;
       accept(next); switchedLanguage.current = true; rememberLanguage();
+      timing.mark("reply_received");
+      if (next.phase === "section_review") timing.end("ok");
     } catch (cause) { if (operation.current === work) await handleError(cause); }
     finally { if (operation.current === work) { pending.current = false; setBusy(false); } }
   }
@@ -391,16 +409,16 @@ export default function AssessmentApp({ developer = false, onSession }: {
     const timer = window.setInterval(() => setCountdown((value) => (value === null ? null : value - 1)), 1000);
     return () => window.clearInterval(timer);
   }, [reviewing, reading, busy, anyRedo, session?.revision]);
-  useEffect(() => { if (countdown === 0) { setCountdown(null); void review(); } }, [countdown]);
+  useEffect(() => { if (countdown === 0) { setCountdown(null); void review(true); } }, [countdown]);
   const languageSwitch = <nav className="g-lang" aria-label={lang === "de" ? "Sprache" : "Language"}>
-    {(["de", "en"] as const).map((option) => <button key={option} aria-pressed={lang === option}
+    {(["de", "en"] as const).map((option) => <button key={option} data-timing-action="language_switch" aria-pressed={lang === option}
       disabled={busy || reading || recorder.recording || recorder.starting} onClick={() => void switchLanguage(option)}>{option.toUpperCase()}</button>)}
   </nav>;
 
   if (!started) return <main className="g-app g-start">
     <div className="g-start-top">{languageSwitch}</div>
     <div className="g-start-brand"><GehoertLogo size={72} /><h1>{t.name}</h1><p>{t.tagline}</p></div>
-    <button className="g-start-button" onClick={() => void start()} disabled={busy}>
+    <button className="g-start-button" data-timing-action="start" onClick={() => void start()} disabled={busy}>
       <span className="g-start-circle"><MicGlyph /></span><span>{busy ? t.thinking : t.start}</span>
     </button>
     {error && <p className="g-error" role="alert">{error}</p>}
@@ -412,13 +430,13 @@ export default function AssessmentApp({ developer = false, onSession }: {
       <GehoertLogo />
       <div className="g-appbar-title"><b>{t.name}</b><span>{t.preparing}</span></div>
       {languageSwitch}
-      <button className="g-close" onClick={() => void finish()} aria-label={t.close} title={t.close}>×</button>
+      <button className="g-close" data-timing-action="finish" onClick={() => void finish()} aria-label={t.close} title={t.close}>×</button>
     </header>
     <div className="g-subbar">
       <UserProgress session={session} lang={lang} />
       {session?.phase === "interview" && session.question_id && <div className="g-skip" role="group" aria-label={t.skip}>
-        <button type="button" disabled={busy} onClick={() => void skip("skip")}>{t.skip}</button>
-        <button type="button" disabled={busy} onClick={() => void skip("dont_know")}>{t.dontKnow}</button>
+        <button type="button" data-timing-action="skip" disabled={busy} onClick={() => void skip("skip")}>{t.skip}</button>
+        <button type="button" data-timing-action="dont_know" disabled={busy} onClick={() => void skip("dont_know")}>{t.dontKnow}</button>
       </div>}
     </div>
     <ChatLog items={items} session={session} lang={lang} decisions={decisions} typing={busy && !reading && answeringPhase}
@@ -432,8 +450,9 @@ export default function AssessmentApp({ developer = false, onSession }: {
     {error && <p className="g-error" role="alert">{error}</p>}
 
     {reviewing && !reading && <div className="g-review">
-      <button className="g-primary" disabled={busy} onClick={() => void review()}>
+      <button className="g-primary" data-timing-action={anyRedo ? "review_repeat" : "review_confirm"} disabled={busy} onClick={() => void review()}>
         {anyRedo ? t.redoMarked : countdown !== null ? `${t.continueIn} ${countdown} s – ${t.continueNow}` : t.continueNow}</button>
+
     </div>}
 
     {answeringPhase && <footer className="g-bar">
@@ -444,14 +463,14 @@ export default function AssessmentApp({ developer = false, onSession }: {
         </div>}
       {voiceReady ? <div className="g-bar-row">
         <button className={`g-mic ${recorder.recording ? "on" : ""}`} aria-label={recorder.recording ? t.stop : t.mic} title={recorder.recording ? t.stop : t.mic}
-          disabled={!(canAnswer || recorder.recording) || recorder.starting}
+          data-timing-action={recorder.recording ? "recording_stop" : "microphone_requested"} disabled={!(canAnswer || recorder.recording) || recorder.starting}
           onClick={() => { if (recorder.recording) recorder.finish(); else startListening(false); }}><MicGlyph stop={recorder.recording} /></button>
         <Wave active={recorder.recording} />
         <span className="g-hint">{recorder.recording ? t.listeningShort : recorder.starting ? t.recordingStarting : idle ? t.idleHint : canAnswer ? t.tapToTalk : ""}</span>
         <button type="button" className="g-input-switch" onClick={() => chooseInput("text")} aria-label={t.useKeyboard} title={t.useKeyboard}>⌨</button>
       </div> : <form className="g-bar-row" onSubmit={(event) => { event.preventDefault(); void submit(text); }}>
         <input type="text" aria-label={t.placeholder} placeholder={t.placeholder} maxLength={4000} value={text} disabled={!canAnswer} onChange={(event) => setText(event.target.value)} />
-        <button type="submit" className="g-send" disabled={!canAnswer || !text.trim()} aria-label={t.send}>↑</button>
+        <button type="submit" className="g-send" data-timing-action="text_answer" disabled={!canAnswer || !text.trim()} aria-label={t.send}>↑</button>
         {recorder.available && serverSpeech && <button type="button" className="g-input-switch" onClick={() => chooseInput("voice")} aria-label={t.useVoice} title={t.useVoice}><MicGlyph /></button>}
       </form>}
       {recorder.error && recorder.error !== "permission" && <p className="g-error" role="alert">{recorder.error === "too_large" ? t.recordingTooLarge : recorder.error === "empty" ? t.recordingEmpty : t.recordingFailed}</p>}
