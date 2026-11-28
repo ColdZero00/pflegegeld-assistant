@@ -12,7 +12,7 @@ understanding the answer. `backend/app/fast_path.py` tries the fast ways first.
 
 All tiers only propose facts; the interview state machine validates them, asks at most one
 clarification and records unknown exactly as before. Tiers 1 and 2 run on the laptop, so only the
-local mask is applied; the external privacy filter runs only if the big model is an API.
+local mask is applied for that analysis. The conversation adapter retains the privacy gate for configured external chat, and every external voice request is filtered before synthesis.
 
 **Seamless for the user:** tiers 1 and 2 use predefined warm sentences ("Gut zu hören, danke.",
 "Danke, das notiere ich mir so.") before the fixed next question. If an answer takes longer than
@@ -24,11 +24,21 @@ models loaded (`OLLAMA_KEEP_ALIVE=30m`, set by `setup-local.ps1`, and `keep_aliv
 
 ## Logs and improving it
 
-Each answer in `logs/sessions/` records `engine` (`rules`, `fast_model`, `large_model`), the model,
-the time and the facts. `python scripts/analyse_sessions.py` shows the share and median time per
-engine and lists the answers that still needed the big model, grouped by question: these are the
-candidates for new rules (`_INDEPENDENT`, `_FREQUENCY`, `_HELP_WORDS` in `fast_path.py`) or for
-examples in the small model's prompt. `--csv answers.csv` exports every answer.
+Content-free timing records identify engine (rules, answer_bank, fast_model, large_model or local_rules), model,
+request/analysis duration, local rules time, model time and transport phases. Native fast-model
+responses also provide Ollama load/prompt/generation counters when available. No questions,
+answers, facts or conversation text are retained.
+
+~~~powershell
+.\backend\.venv\Scripts\python.exe scripts\analyse_sessions.py --since 30
+.\backend\.venv\Scripts\python.exe scripts\analyse_sessions.py --last 20 --csv timings.csv
+.\backend\.venv\Scripts\python.exe scripts\timing_report.py --since 30
+~~~
+
+The CSV contains technical timing columns only. --last now selects the newest N completed
+answer requests, not user sessions. Do not restore the former answer export or disk-based Q&A
+log. Use invented examples in tests to improve rules/prompts. DEBUG_TIMING=false disables
+collection on server and browser after restart/reload; details: [timing logs](17-timing-logs.md).
 
 ## Settings and switching
 
@@ -40,7 +50,7 @@ examples in the small model's prompt. `--csv answers.csv` exports every answer.
 | `OLLAMA_KEEP_ALIVE` | `30m` | How long Ollama keeps the fast model loaded |
 
 On `/dev`, the "Model and voice" panel has a "Fast path" checkbox and the fast model name, so tiers
-can be compared live; the session log panel shows which engine answered each turn.
+can be compared live; the timing/engine reports show which tier handled each answer.
 
 Install the small model once: `ollama pull qwen3:1.7b` (about 1.4 GB), or re-run `scripts/setup-local.ps1`.
 
@@ -62,7 +72,7 @@ invented).
   `backend\.venv\Scripts\python scripts\eval_answer_bank.py --model qwen3:1.7b --sample 60 --verbose`
   measures the small model against the bank (share decided, share right, time).
 
-**Adding answers:** copy real test answers from the session logs (`scripts/analyse_sessions.py`
-lists the ones that needed the big model) into the matching entry, or add an entry; then run the
-evaluation script. Next step for reworded answers: a small multilingual embedding model
+**Adding answers:** write invented, non-identifying examples for the matching entry, or add an
+entry, then run the evaluation script. Discussion content is never recorded or exported for
+training; `scripts/analyse_sessions.py` compares content-free engine timings only. Next step for reworded answers: a small multilingual embedding model
 (for example multilingual-e5-small, about 120 MB) for meaning-based matching against the bank.

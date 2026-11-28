@@ -20,13 +20,13 @@ Start (consent) -> choose who the interview is about (locally, no AI)
        -> backend validates and stores them in RAM
        -> clear: next activity; unclear: ONE clarification for the whole activity
        -> after that reply: next activity, recording unknown if still unclear
-  -> section review after each section: user confirms or repeats questions
+  -> section review after each section: countdown continues automatically; Edit pauses it for repetition
   -> estimate (hours, band, official level) + PDF report + delete session
 ```
 
 The **backend owns the interview**. The AI extracts proposed facts and may supply a short warm statement before the question. The server supplies all questions and enforces the finite state machine in `AssessmentStore.interview_turn`: a complete answer advances even if the model requests more clarification. Missing or contradictory facts get at most one follow-up per activity, then become unknown if unresolved. Confusion gets a plain-language explanation within that same follow-up. Explicit "I don't know" answers can advance immediately. Supported partial observations remain attached to unknown entries; missing facts are never guessed.
 
-Helper and person checks share that same single follow-up budget. Confirming a different person explicitly restarts a new interview and clears earlier facts. Section review still requires the user's confirmation before the final report. Only choosing **Repeat these steps** starts a fresh attempt at selected activities.
+Helper and person checks share that same single follow-up budget. Confirming a different person explicitly restarts a new interview and clears earlier facts. As authorized by the user, section review continues after a visible countdown, or Continue can be clicked immediately. Marking a card for editing pauses the countdown. Repeating selected activities starts a fresh attempt.
 
 `SessionSnapshot.interview_state` exposes `subject`, `question`, `clarification`, `section_review` or `completed`. `clarification_used` and the bilingual `active_prompt` come from the RAM session, so retries, cache cleanup, polling and language changes cannot reset the limit or repeat the main question during clarification. Transport, privacy-filter and recognition failures leave this state unchanged. A received but malformed extraction is treated as unclear, within the same limit.
 
@@ -71,6 +71,7 @@ Full table and demo case: [14-rules-and-levels.md](14-rules-and-levels.md). The 
 ## Privacy model
 
 - **Storage:** sessions live only in RAM and expire (30 minutes). There is no database, and no audio files, transcripts or logs of user text.
+- **Diagnostics:** content-free timings cover browser, requests, model tiers, filtering, preparation and playback. `DEBUG_TIMING=false` disables collection on both sides. See [timing logs](17-timing-logs.md). The former disk-based session Q&A logger has been removed.
 - **External services** (OpenAI, Claude, ElevenLabs): text first passes the **local** OpenAI Privacy Filter. The request is blocked if the filter is missing or unsure.
 - **Local services:** text never leaves the laptop. Only pattern masking runs (phone and insurance numbers, e-mails).
 - **Known gap:** in the `api` profile, voice recordings go to OpenAI as audio, which cannot be text-filtered. Use fictional cases only.

@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 import httpx
 import pytest
 
-from app import assessment, chat_providers
+from app import assessment, chat_providers, debug_log
 from app.assessment_models import Facts
 import app.conversation as chat
 from app.config import settings
@@ -205,20 +205,13 @@ def test_skip_and_dont_know_record_unknown_and_move_on(monkeypatch):
         assert unknown["reply"].startswith("Kein Problem")
 
 
-def test_session_log_records_question_and_exact_answer(ready, monkeypatch, tmp_path):
-    import json
-    from app import session_log
+def test_discussion_is_not_persisted_to_session_logs(ready, monkeypatch, tmp_path):
     monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
         action="save", bridge="Good to hear", facts=Facts(ability="independent")))
     body = ready("Ich ziehe mich allein an, Frau Muster hilft nie.", "one").json()
     files = list((tmp_path / "sessions").glob("*.jsonl"))
-    assert len(files) == 1
-    events = [json.loads(line) for line in files[0].read_text(encoding="utf-8").splitlines()]
-    turn = next(event for event in events if event["event"] == "turn")
-    assert turn["answer"] == "Ich ziehe mich allein an, Frau Muster hilft nie."
-    assert turn["question_id"] == "dressing" and turn["next_question_id"] == "body_care"
-    assert turn["reply"] == body["reply"] and turn["chat"] and turn["input"] == "text"
-    assert "token" not in json.dumps(events).lower() or "access_token" not in json.dumps(events)
+    assert not files
+    assert body["session"]["question_id"] == "body_care"
 
 
 def test_bridge_in_the_wrong_language_is_dropped(ready, monkeypatch):
@@ -250,19 +243,27 @@ def test_dementia_finding_is_only_recorded_when_the_person_talks_about_one():
 
 def test_clear_answer_is_handled_by_rules_without_the_big_model(ready, monkeypatch, tmp_path):
     import json
+    path = tmp_path / "timing.jsonl"
+    monkeypatch.setattr(settings, "debug_timing", True)
+    monkeypatch.setattr(settings, "debug_log_path", str(path))
     monkeypatch.setattr(settings, "fast_engine", True)
     monkeypatch.setattr(settings, "fast_llm_model", "")  # tier 2 off: rules only
     monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("The big model must not be called"))
     body = ready("I get dressed on my own, no problem.", "one").json()
     assert body["session"]["question_id"] == "body_care"
     assert body["session"]["answers"]["dressing"]["facts"]["ability"] == "independent"
-    events = [json.loads(line) for file in (tmp_path / "sessions").glob("*.jsonl") for line in file.read_text(encoding="utf-8").splitlines()]
-    turn = next(event for event in events if event["event"] == "turn")
-    assert turn["engine"] == "rules" and turn["model"] == "rules"
+    debug_log.flush()
+    events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    turn = next(event for event in events if event.get("event") == "request_end")
+    assert turn["notes"]["engine"] == "rules"
+    assert "I get dressed" not in path.read_text(encoding="utf-8")
 
 
 def test_unclear_answer_falls_through_to_the_big_model(ready, monkeypatch, tmp_path):
     import json
+    path = tmp_path / "timing.jsonl"
+    monkeypatch.setattr(settings, "debug_timing", True)
+    monkeypatch.setattr(settings, "debug_log_path", str(path))
     monkeypatch.setattr(settings, "fast_engine", True)
     monkeypatch.setattr(settings, "fast_llm_model", "")
     calls = []
@@ -272,5 +273,28 @@ def test_unclear_answer_falls_through_to_the_big_model(ready, monkeypatch, tmp_p
     monkeypatch.setattr(chat, "propose", big)
     ready("Mostly alone, but my daughter helps with buttons every morning.", "one")
     assert len(calls) == 1
-    events = [json.loads(line) for file in (tmp_path / "sessions").glob("*.jsonl") for line in file.read_text(encoding="utf-8").splitlines()]
-    assert next(event for event in events if event["event"] == "turn")["engine"] == "large_model"
+    debug_log.flush()
+    events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert next(event for event in events if event.get("event") == "request_end")["notes"]["engine"] == "large_model"
+    assert "daughter" not in path.read_text(encoding="utf-8")
+
+
+def test_answer_bank_keeps_its_engine_and_timings_without_retaining_the_answer(ready, monkeypatch, tmp_path):
+    import json
+    from app import answer_bank
+    example = next(example for example in answer_bank.load() if example.question_id == "dressing" and
+                   example.focus == "ability" and example.lang == "en" and example.person == "self" and
+                   example.facts.get("ability") == "partial")
+    path = tmp_path / "timing.jsonl"
+    monkeypatch.setattr(settings, "debug_timing", True)
+    monkeypatch.setattr(settings, "debug_log_path", str(path))
+    monkeypatch.setattr(settings, "fast_engine", True)
+    monkeypatch.setattr(settings, "fast_llm_model", "")
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("The answer bank should handle its exact example"))
+    assert ready(example.text, "bank-answer").status_code == 200
+    debug_log.flush()
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    end = next(row for row in rows if row.get("event") == "request_end")
+    assert end["notes"]["engine"] == "answer_bank"
+    assert {step["name"] for step in end["steps"]} >= {"fast_rules", "answer_bank", "answer_bank_match"}
+    assert example.text not in path.read_text(encoding="utf-8")

@@ -46,12 +46,28 @@ def _accepts_temperature(model: str) -> bool:
     return not re.match(r"^(o\d|gpt-5)", model)
 
 
-def _note_usage(body) -> None:
-    """Token counts only (no content) for the timing log; see docs/17-timing-logs.md."""
-    usage = body.get("usage") if isinstance(body, dict) else None
+def record_usage(body, *, provider="", model="") -> None:
+    """Record only numeric provider counters and trusted configuration model names."""
+    if not isinstance(body, dict):
+        return
+    values = {}
+    usage = body.get("usage")
     if isinstance(usage, dict):
-        debug_log.note(openai_prompt_tokens=int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0),
-                       openai_completion_tokens=int(usage.get("completion_tokens") or usage.get("output_tokens") or 0))
+        for field, alternative, name in (("prompt_tokens", "input_tokens", "prompt_tokens"),
+                                         ("completion_tokens", "output_tokens", "completion_tokens")):
+            value = usage.get(field, usage.get(alternative))
+            if type(value) in (int, float):
+                values[name] = value
+    # Native Ollama counters are nanoseconds; absent fields remain absent.
+    for key, metric in (("load_duration", "ollama_load_ms"), ("prompt_eval_duration", "ollama_prompt_ms"),
+                        ("eval_duration", "ollama_eval_ms"), ("total_duration", "ollama_total_ms")):
+        if type(body.get(key)) in (int, float):
+            values[metric] = body[key] / 1_000_000
+    for key, metric in (("prompt_eval_count", "ollama_prompt_tokens"), ("eval_count", "ollama_completion_tokens")):
+        if type(body.get(key)) is int:
+            values[metric] = body[key]
+    if values:
+        debug_log.note(**values, usage_provider=provider, usage_model=model)
 
 
 def _openai_compatible(url: str, headers: dict, model: str, system: str, user: str, tool: dict,
@@ -70,11 +86,16 @@ def _openai_compatible(url: str, headers: dict, model: str, system: str, user: s
         payload.update({"store": False, "max_completion_tokens": 1200})
         if _accepts_temperature(model):
             payload["temperature"] = settings.chat_temperature
-    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-        response = client.post(url, headers={**headers, "Content-Type": "application/json"}, json=payload)
-        response.raise_for_status()
-        body = response.json()
-    _note_usage(body)
+    with debug_log.step("chat_client"):
+        client = httpx.Client(timeout=timeout, follow_redirects=False)
+    with client:
+        with debug_log.step("chat_http"):
+            response = client.post(url, headers={**headers, "Content-Type": "application/json"}, json=payload,
+                                   extensions=debug_log.http_extensions())
+            response.raise_for_status()
+        with debug_log.step("chat_decode"):
+            body = response.json()
+    record_usage(body, provider="local" if local else "openai", model=model)
     message = body["choices"][0]["message"]
     calls = message.get("tool_calls") or []
     if calls:
@@ -99,10 +120,10 @@ def _anthropic(system: str, user: str, tool: dict) -> str:
     with httpx.Client(timeout=40, follow_redirects=False) as client:
         response = client.post("https://api.anthropic.com/v1/messages", headers={
             "x-api-key": settings.anthropic_api_key, "anthropic-version": "2023-06-01",
-            "Content-Type": "application/json"}, json=payload)
+            "Content-Type": "application/json"}, json=payload, extensions=debug_log.http_extensions())
         response.raise_for_status()
         body = response.json()
-    _note_usage(body)
+    record_usage(body, provider="anthropic", model=payload["model"])
     uses = [block for block in body.get("content", []) if block.get("type") == "tool_use"]
     if len(uses) != 1 or uses[0].get("name") != tool["name"]:
         raise ValueError("Unexpected provider output")

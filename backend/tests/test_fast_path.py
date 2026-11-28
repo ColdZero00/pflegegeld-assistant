@@ -76,7 +76,7 @@ class FakeOllama:
     def __exit__(self, *args):
         pass
 
-    def post(self, url, json=None):
+    def post(self, url, json=None, **kwargs):
         self.calls.append((url, json))
         return httpx.Response(200, request=httpx.Request("POST", url),
                               json={"message": {"content": __import__("json").dumps(self.reply)}})

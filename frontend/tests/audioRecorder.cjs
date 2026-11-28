@@ -65,7 +65,10 @@ function harness(options = {}) {
   };
   const moduleMock = { exports: {} };
   vm.runInNewContext(compiled, {
-    require(name) { assert.equal(name, 'react'); return react; },
+    require(name) {
+      if (name === './debugLog') return { currentInteraction: () => null, logEvent() {}, timingNow: () => state.now };
+      assert.equal(name, 'react'); return react;
+    },
     module: moduleMock, exports: moduleMock.exports,
     window: windowMock, navigator: navigatorMock,
     ...(options.recorder === false ? {} : { MediaRecorder: Recorder }),

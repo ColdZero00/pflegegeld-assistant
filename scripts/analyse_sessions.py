@@ -1,75 +1,68 @@
-"""Summarise the session logs (logs/sessions/*.jsonl) to improve the fast answer path.
+"""Compare answer-engine tiers using timing metadata only. Never reads discussion logs.
 
-Shows per engine (rules, fast_model, large_model) how many answers it handled and how long they
-took, and lists the answers that still needed the big model, grouped by question: those are the
-candidates for new rules or examples for the small model.
-
-    python scripts/analyse_sessions.py                 # all sessions
-    python scripts/analyse_sessions.py --last 3        # the three newest sessions
-    python scripts/analyse_sessions.py --csv answers.csv   # every answer as a table
+    python scripts/analyse_sessions.py --since 30
+    python scripts/analyse_sessions.py --last 20 --csv timings.csv
 """
 import argparse
 import csv
-import json
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 
-ROOT = Path(__file__).resolve().parents[1]
+from timing_report import ROOT, completed, load
 
 
-def load(directory: Path, last: int | None):
-    files = sorted(directory.glob("*.jsonl"))
-    if last:
-        files = files[-last:]
-    for file in files:
-        for line in file.read_text(encoding="utf-8").splitlines():
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            event["session_file"] = file.name
-            yield event
+def answer_rows(entries):
+    for event in entries:
+        if event.get("source") != "server" or not completed(event) or event.get("route") not in {
+                "/api/assessment/{id}/turn", "/api/assessment/{id}/audio-turn"}:
+            continue
+        notes = event.get("notes", {})
+        engine = notes.get("engine", "unknown")
+        model = engine if engine == "answer_bank" else "rules" if engine in {"rules", "local_rules"} else notes.get(
+            "fast_model" if engine == "fast_model" else "chat_model", "unknown")
+        steps = defaultdict(float)
+        for step in event.get("steps", []):
+            steps[step["name"]] += step["ms"]
+        yield {"ts": event.get("ts"), "request_id": event.get("request_id"), "engine": engine, "model": model,
+               "status": event.get("status"), "request_ms": event["total_ms"],
+               "analysis_ms": steps.get("conversation_turn", steps.get("conversation", event["total_ms"])),
+               "rules_ms": steps.get("fast_rules", 0), "fast_model_ms": steps.get("fast_model", 0),
+               "answer_bank_ms": steps.get("answer_bank", 0),
+               "large_model_ms": steps.get("openai", 0) + steps.get("chat_local", 0) + steps.get("chat_anthropic", 0)}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--dir", default=str(ROOT / "logs" / "sessions"))
-    parser.add_argument("--last", type=int)
-    parser.add_argument("--csv")
+    parser.add_argument("--log", type=Path, default=ROOT / "logs" / "timing.jsonl")
+    parser.add_argument("--last", type=int, help="latest N completed answer requests (not user sessions)")
+    parser.add_argument("--since", type=float, help="last N minutes")
+    parser.add_argument("--csv", type=Path, help="export technical timing columns only")
     args = parser.parse_args()
-    turns = [event for event in load(Path(args.dir), args.last)
-             if event.get("event") == "turn" and event.get("question_id")]
-    if not turns:
-        print("No answers logged yet.")
+    paths = sorted(args.log.parent.glob(args.log.name + ".*"), reverse=True) + [args.log]
+    since = datetime.now(timezone.utc) - timedelta(minutes=args.since) if args.since else None
+    rows = list(answer_rows(load(paths, since)))
+    if args.last:
+        rows = rows[-args.last:]
+    if not rows:
+        print("No answer timings recorded.")
         return
-    by_engine = defaultdict(list)
-    for turn in turns:
-        by_engine[turn.get("engine") or "large_model (before tiers)"].append(turn.get("ms") or 0)
-    print(f"{len(turns)} answers in {len({t['session_file'] for t in turns})} sessions\n")
-    print(f"{'engine':28} {'answers':>8} {'share':>7} {'median s':>9} {'max s':>7}")
-    for engine, times in sorted(by_engine.items(), key=lambda item: -len(item[1])):
-        print(f"{engine:28} {len(times):8} {len(times) / len(turns):7.0%} {median(times) / 1000:9.1f} {max(times) / 1000:7.1f}")
-    slow = defaultdict(list)
-    for turn in turns:
-        if (turn.get("engine") or "large_model") == "large_model":
-            slow[turn["question_id"]].append(turn)
-    if slow:
-        print("\nAnswers that needed the big model (ideas for rules / small-model examples):")
-        for question_id, items in sorted(slow.items()):
-            print(f"\n  {question_id} ({len(items)})")
-            for turn in items[:8]:
-                facts = {k: v for k, v in (turn.get("facts") or {}).items() if k in ("ability", "frequency", "physical_help", "guidance", "supervision")}
-                print(f"    {turn.get('ms', 0) / 1000:5.1f} s  “{(turn.get('answer') or '')[:90]}”  -> {facts}")
+    groups = defaultdict(list)
+    for row in rows:
+        groups[(row["engine"], row["model"])].append(row)
+    print("Engine selection and analysis duration (no answers or facts are retained)")
+    for (engine, model), items in sorted(groups.items()):
+        times = [item["analysis_ms"] for item in items]
+        failures = sum((item["status"] or 500) >= 400 for item in items)
+        print(f"{engine:15} {model:24} n={len(items):4} share={len(items)/len(rows):.0%} "
+              f"median={median(times)/1000:.3f}s max={max(times)/1000:.3f}s failures={failures}")
     if args.csv:
-        with open(args.csv, "w", newline="", encoding="utf-8") as handle:
-            writer = csv.writer(handle)
-            writer.writerow(["session", "ts", "question_id", "engine", "model", "ms", "asked", "answer", "status", "facts", "reply"])
-            for turn in turns:
-                writer.writerow([turn["session_file"], turn.get("ts"), turn.get("question_id"), turn.get("engine"), turn.get("model"),
-                                 turn.get("ms"), turn.get("asked"), turn.get("answer"), turn.get("status"),
-                                 json.dumps(turn.get("facts"), ensure_ascii=False), turn.get("reply")])
-        print(f"\nWrote {args.csv}")
+        with args.csv.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+        print(f"Wrote content-free timing columns to {args.csv}")
 
 
 if __name__ == "__main__":

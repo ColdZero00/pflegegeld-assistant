@@ -115,11 +115,11 @@ def _detector():
     checkpoint, vocabulary = _assets()
     key = (str(checkpoint), settings.privacy_filter_device)
     if _cached_detector is None or key != _cached_key:
-        _preload_tokenizer(checkpoint, vocabulary)
-        from opf import OPF
-
-        _cached_detector = OPF(model=str(checkpoint), device=settings.privacy_filter_device,
-                               output_text_only=False)
+        with debug_log.step("privacy_model_load"):
+            _preload_tokenizer(checkpoint, vocabulary)
+            from opf import OPF
+            _cached_detector = OPF(model=str(checkpoint), device=settings.privacy_filter_device,
+                                   output_text_only=False)
         _cached_key = key
     return _cached_detector
 
@@ -165,7 +165,11 @@ def sanitize_for_external(text: str) -> str:
             with debug_log.step("privacy_filter_wait"):
                 _lock.acquire()
             try:
-                safe = _rebuild(text, _detector().redact(text))
+                detector = _detector()
+                with debug_log.step("privacy_inference"):
+                    result = detector.redact(text)
+                with debug_log.step("privacy_rebuild"):
+                    safe = _rebuild(text, result)
             finally:
                 _lock.release()
     except PrivacyBlocked:
@@ -208,7 +212,8 @@ def mask_local(text: str) -> str:
         raise PrivacyBlocked("privacy_rephrase")
     if len(text) > 40000:
         raise PrivacyBlocked("privacy_text_too_long")
-    return redact(text)
+    with debug_log.step("local_mask"):
+        return redact(text)
 
 
 def ready_for(component: str) -> bool:

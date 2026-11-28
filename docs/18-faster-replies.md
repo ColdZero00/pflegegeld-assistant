@@ -30,6 +30,11 @@ revision. Only server-generated fixed prompts (and the browser greetings listed 
 are shared between sessions or stored on disk; any other reply stays with its session in memory for five minutes.
 A browser `/speech` request that finds nothing prepared runs exactly the previous code path.
 
+Preparation has its own timing trace, linked to the originating request and to later cache joins.
+The timing report includes queue wait and background work; these durations overlap the active
+request and must not be added to it. Ending a session clears its prepared audio from memory.
+Filler speech is tagged separately and never ends the measured wait for the actual answer.
+
 Settings (`.env`): `SPEECH_PREPARE`, `SPEECH_PREWARM`, `SPEECH_CACHE_DISK`, `SPEECH_CACHE_DIR`, `WARMUP_MODELS` (all on by default).
 Prewarming costs ElevenLabs characters once per voice and wording (about fifteen short prompts per person and language);
 set `SPEECH_PREWARM=false` to only prepare replies on demand.

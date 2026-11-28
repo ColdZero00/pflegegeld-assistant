@@ -63,9 +63,8 @@ class Settings(BaseSettings):
     fast_llm_model: str = "qwen3:1.7b"
     fast_llm_timeout_seconds: float = Field(default=8, ge=1, le=60)
     ollama_keep_alive: str = "30m"
-    # Question-and-answer log per session with the exact answers (app/session_log.py).
-    session_log: bool = True
-    session_log_dir: str = "logs/sessions"
+    # Discussion content is never logged. Old SESSION_LOG settings are ignored.
+
     # The session FSM fixes the limit at one clarification for the whole activity.
     # Higher = more varied, natural wording. Applied to OpenAI and local models.
     chat_temperature: float = Field(default=0.7, ge=0, le=1.5)

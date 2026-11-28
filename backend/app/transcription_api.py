@@ -63,6 +63,7 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
         fingerprint = fingerprint_audio(data, revision, media_type)
         cached = audio_turns.cached(session_id, command_id, fingerprint, assessment.store.get(session_id, token))
         if cached is not None:
+            debug_log.mark("response_ready")
             return cached
         current = assessment.store.get(session_id, token)
         if current.phase not in {"awaiting_ready", "interview"} or current.revision != revision:
@@ -83,6 +84,7 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
             result = await run_in_threadpool(partial(conversation.turn, spoken=True), session_id, token,
                 TurnRequest(revision=revision, command_id=command_id, text=transcript))
         audio_turns.remember(session_id, command_id, revision, fingerprint, result)
+        debug_log.mark("response_ready")
         return result
     except PrivacyBlocked as error:
         raise HTTPException(error.status_code, error.detail, headers={

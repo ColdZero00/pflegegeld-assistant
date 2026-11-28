@@ -8,7 +8,6 @@ import base64
 from importlib.util import find_spec
 from io import BytesIO
 import json
-import time
 import logging
 import math
 import re
@@ -16,7 +15,7 @@ import unicodedata
 from urllib.parse import urlencode
 import wave
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, PrivateAttr
 
 from .assessment_models import Language, Model
 from . import debug_log
@@ -50,6 +49,7 @@ class CharacterAlignment(Model):
 
 
 class SpeechResponse(Model):
+    _timing_work_id: str | None = PrivateAttr(default=None)
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
     audio_base64: str
     media_type: str = "audio/wav"
@@ -186,17 +186,20 @@ async def _synthesize_elevenlabs(text: str, lang: Language) -> SpeechResponse:
         from websockets.asyncio.client import connect
         query = urlencode({"model_id": MODEL_ID, "output_format": "pcm_24000", "language_code": lang,
                            "sync_alignment": "true", "apply_text_normalization": "off"})
-        started = time.perf_counter()
+        started = debug_log.clock()
         first_audio = None
         async with asyncio.timeout(TIMEOUT_SECONDS):
             async with connect("wss://api.elevenlabs.io/v1/text-to-dialogue/stream-input?" + query,
                                additional_headers={"xi-api-key": settings.elevenlabs_api_key},
                                open_timeout=10, close_timeout=2, max_size=MAX_AUDIO_BYTES * 2,
                                max_queue=4, compression=None, logger=_quiet_logger) as socket:
-                debug_log.note(elevenlabs_connect_ms=round((time.perf_counter() - started) * 1000, 1))
+                debug_log.note(elevenlabs_connect_ms=round((debug_log.clock() - started) * 1000, 1))
                 await socket.send(json.dumps({"voices": [settings.elevenlabs_voice_id]}))
                 await socket.send(json.dumps({"inputs": [{"text": text, "voice_id": settings.elevenlabs_voice_id}]}))
                 await socket.send(json.dumps({"close_socket": True}))
+                sent_at = debug_log.clock()
+                debug_log.mark("elevenlabs_request_sent")
+                chunks, last_audio = 0, None
                 for _ in range(MAX_MESSAGES):
                     raw = await socket.recv()
                     if not isinstance(raw, str):
@@ -214,9 +217,13 @@ async def _synthesize_elevenlabs(text: str, lang: Language) -> SpeechResponse:
                         if len(chunk) % 2 or len(pcm) + len(chunk) > MAX_AUDIO_BYTES:
                             raise SynthesisUnavailable()
                         pcm.extend(chunk)
+                        chunks += 1
+                        last_audio = debug_log.clock()
                         if first_audio is None:
-                            first_audio = time.perf_counter()
+                            first_audio = debug_log.clock()
                             debug_log.note(elevenlabs_first_audio_ms=round((first_audio - started) * 1000, 1))
+                            debug_log.note(elevenlabs_after_send_ms=round((first_audio - sent_at) * 1000, 1))
+                            debug_log.mark("elevenlabs_first_audio")
                     # Audio packet boundaries are independent of the model's
                     # timed segments. An audio-only packet can contain speech
                     # whose alignment arrives later, even without more audio.
@@ -236,8 +243,10 @@ async def _synthesize_elevenlabs(text: str, lang: Language) -> SpeechResponse:
         if not final or not pcm or not characters or not "".join(characters).strip():
             raise SynthesisUnavailable("Speech timing is unavailable. Please read the displayed text.")
         audio_seconds = len(pcm) / (SAMPLE_RATE * 2)
-        debug_log.note(elevenlabs_total_ms=round((time.perf_counter() - started) * 1000, 1),
-                       speech_audio_seconds=round(audio_seconds, 2), speech_characters=len(text))
+        debug_log.note(elevenlabs_total_ms=round((debug_log.clock() - started) * 1000, 1),
+                       elevenlabs_last_audio_ms=round(((last_audio or started) - started) * 1000, 1),
+                       elevenlabs_chunks=chunks, speech_audio_seconds=round(audio_seconds, 2), speech_characters=len(text))
+        debug_log.mark("elevenlabs_complete")
         if max(ends) > audio_seconds + ALIGNMENT_TOLERANCE_SECONDS:
             raise SynthesisUnavailable("Speech timing is unavailable. Please read the displayed text.")
         spoken_text = "".join(characters)
@@ -247,13 +256,14 @@ async def _synthesize_elevenlabs(text: str, lang: Language) -> SpeechResponse:
             # assign guessed timing to number normalization such as 10 -> ten.
             raise SynthesisUnavailable("Speech timing is unavailable. Please read the displayed text.")
         # Preserve the provider's actual punctuation/spacing and its timestamps.
-        with BytesIO() as buffer:
-            with wave.open(buffer, "wb") as audio:
-                audio.setnchannels(1)
-                audio.setsampwidth(2)
-                audio.setframerate(SAMPLE_RATE)
-                audio.writeframes(pcm)
-            encoded_audio = base64.b64encode(buffer.getvalue()).decode("ascii")
+        with debug_log.step("tts_encode"):
+            with BytesIO() as buffer:
+                with wave.open(buffer, "wb") as audio:
+                    audio.setnchannels(1)
+                    audio.setsampwidth(2)
+                    audio.setframerate(SAMPLE_RATE)
+                    audio.writeframes(pcm)
+                encoded_audio = base64.b64encode(buffer.getvalue()).decode("ascii")
         return SpeechResponse(audio_base64=encoded_audio, text=spoken_text,
                               alignment=CharacterAlignment(characters=characters,
                                   character_start_times_seconds=starts, character_end_times_seconds=ends))

@@ -22,6 +22,7 @@ import httpx
 from . import answer_bank, assessment, debug_log
 from .assessment_models import Facts, SessionSnapshot
 from .config import settings
+from .chat_providers import record_usage
 from .subject import is_self, relations_in
 
 
@@ -91,7 +92,8 @@ def bank(snapshot: SessionSnapshot, text: str) -> FastResult | None:
     """An answer that is almost word for word a known frequent answer (rules/answer_bank.yaml)."""
     if not settings.fast_engine:
         return None
-    found = answer_bank.match(snapshot, text)
+    with debug_log.step("answer_bank_match"):
+        found = answer_bank.match(snapshot, text)
     if not found:
         return None
     example, score = found
@@ -152,21 +154,27 @@ def fast_model(snapshot: SessionSnapshot, text: str, known: Facts | None) -> Fas
     asked = (snapshot.active_prompt.en if snapshot.active_prompt else question.prompt.en)
     who = "the user themselves" if is_self(snapshot.subject) else f"the person the user cares for ({snapshot.subject.relation})"
     known_text = json.dumps(known.model_dump(exclude_none=True, exclude={"source_quote", "source"}), ensure_ascii=False) if known else "{}"
-    shots = "\n".join(f"- \"{example.text}\" -> {_as_form(example.facts)}"
-                      for example in answer_bank.examples(snapshot, text)) or "- (none)"
+    with debug_log.step("answer_bank_examples"):
+        shots = "\n".join(f"- \"{example.text}\" -> {_as_form(example.facts)}"
+                          for example in answer_bank.examples(snapshot, text)) or "- (none)"
     prompt = _PROMPT.format(activity=question.label.en, asked=asked, who=who, known=known_text, answer=text[:1500],
                             examples=shots)
     base = settings.local_llm_base_url.rstrip("/").removesuffix("/v1")
+    selected_model = settings.fast_llm_model
     try:
+        debug_log.note(fast_model=selected_model)
         with debug_log.step("fast_model"), httpx.Client(timeout=settings.fast_llm_timeout_seconds) as client:
             response = client.post(base + "/api/chat", json={
-                "model": settings.fast_llm_model, "stream": False, "think": False, "format": _SCHEMA,
+                "model": selected_model, "stream": False, "think": False, "format": _SCHEMA,
                 "keep_alive": settings.ollama_keep_alive,
                 "options": {"temperature": 0, "num_predict": 160},
                 "messages": [{"role": "user", "content": prompt}],
-            })
+            }, extensions=debug_log.http_extensions())
             response.raise_for_status()
-            data = json.loads(response.json()["message"]["content"])
+            with debug_log.step("fast_decode"):
+                body = response.json()
+                record_usage(body, provider="local", model=selected_model)
+                data = json.loads(body["message"]["content"])
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
         debug_log.note(fast_model_failed=type(error).__name__)
         return None

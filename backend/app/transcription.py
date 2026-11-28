@@ -116,8 +116,12 @@ def _get_model():
     directory = _checkpoint()
     device = getattr(settings, "speech_device", "cpu")
     key = (str(directory), device)
-    with _load_lock:
+    with debug_log.step("asr_model_wait"):
+        _load_lock.acquire()
+    try:
         return _load(directory, device, key)
+    finally:
+        _load_lock.release()
 
 
 def _load(directory, device, key):
@@ -145,7 +149,8 @@ def _transcribe_openai(data: bytes, lang: str, media_type: str) -> str:
             response = client.post("https://api.openai.com/v1/audio/transcriptions",
                 headers={"Authorization": f"Bearer {settings.openai_api_key}"},
                 data={"model": settings.openai_stt_model, "language": lang, "response_format": "json"},
-                files={"file": (f"answer.{_EXTENSIONS.get(media_type, 'webm')}", data, media_type)})
+                files={"file": (f"answer.{_EXTENSIONS.get(media_type, 'webm')}", data, media_type)},
+                extensions=debug_log.http_extensions())
             response.raise_for_status()
             text = str(response.json().get("text", "")).strip()
     except httpx.HTTPError:
@@ -208,9 +213,13 @@ def _transcribe_local(data: bytes, lang: str) -> str:
         if inference is not None:
             inference.stop(error)
         raise
-    except (ImportError, ModuleNotFoundError):
+    except (ImportError, ModuleNotFoundError) as error:
+        if inference is not None:
+            inference.stop(error)
         raise AssessmentError(503, "Local speech recognition is not installed. Please type your answer.", "speech_unavailable") from None
-    except Exception:
+    except Exception as error:
+        if inference is not None:
+            inference.stop(error)
         # Decoder/framework errors can contain file paths, audio metadata or text.
         raise AssessmentError(422, "This recording could not be recognised. Please record it again or type your answer.", "not_understood") from None
     finally:

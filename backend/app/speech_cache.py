@@ -40,6 +40,8 @@ _live = 0
 _prewarm_queue: asyncio.Queue | None = None
 _prewarm_task: asyncio.Task | None = None
 _queued: set[str] = set()
+_scopes: dict[str, str] = {}
+_closed_scopes: dict[str, float] = {}
 
 Synthesizer = Callable[[str, str], Awaitable[object]]
 Filter = Callable[[str], str]
@@ -97,15 +99,48 @@ async def unbind():
 def clear_memory():
     with _lock:
         _results.clear()
+        _scopes.clear()
+        _closed_scopes.clear()
+
+
+def delete_session(session_id: str):
+    """Drop session audio immediately; an in-flight task cannot put it back."""
+    scope = f"session:{session_id}"
+    with _lock:
+        _closed_scopes[scope] = time.monotonic() + SESSION_TTL_SECONDS
+        keys = [key for key, value in _scopes.items() if value == scope]
+        for key in keys:
+            _results.pop(key, None)
+            _scopes.pop(key, None)
+    def cancel():
+        for key in keys:
+            if key in _inflight:
+                _inflight[key].cancel()
+    if _loop:
+        _loop.call_soon_threadsafe(cancel)
+
+
+def cleanup():
+    now = time.monotonic()
+    with _lock:
+        for key in [key for key, (expires, _) in _results.items() if expires < now]:
+            _results.pop(key, None)
+            _scopes.pop(key, None)
+        for scope in [scope for scope, expires in _closed_scopes.items() if expires < now]:
+            _closed_scopes.pop(scope, None)
 
 
 def _remember(key: str, response, scope: str):
     expires = float("inf") if scope == "global" else time.monotonic() + SESSION_TTL_SECONDS
     with _lock:
+        if scope in _closed_scopes:
+            return
         _results[key] = (expires, response)
+        _scopes[key] = scope
         _results.move_to_end(key)
         while len(_results) > MAX_MEMORY_ENTRIES:
-            _results.popitem(last=False)
+            evicted, _ = _results.popitem(last=False)
+            _scopes.pop(evicted, None)
     if scope == "global" and getattr(settings, "speech_cache_disk", True):
         try:
             directory = _disk_dir()
@@ -123,8 +158,10 @@ def _lookup(key: str, scope: str, model):
         if found:
             if found[0] >= time.monotonic():
                 _results.move_to_end(key)
+                debug_log.note(cache_layer="memory")
                 return found[1]
             del _results[key]
+            _scopes.pop(key, None)
     if scope == "global" and getattr(settings, "speech_cache_disk", True):
         path = _disk_dir() / f"{key}.json"
         try:
@@ -133,8 +170,11 @@ def _lookup(key: str, scope: str, model):
             return None
         with _lock:
             _results[key] = (float("inf"), response)
+            _scopes[key] = scope
             while len(_results) > MAX_MEMORY_ENTRIES:
-                _results.popitem(last=False)
+                evicted, _ = _results.popitem(last=False)
+                _scopes.pop(evicted, None)
+        debug_log.note(cache_layer="disk")
         return response
     return None
 
@@ -143,10 +183,17 @@ async def _produce(text: str, lang: str, synthesize: Synthesizer, filter_text: F
     """Filter, synthesize and verify: the same privacy steps as the /speech endpoint."""
     from starlette.concurrency import run_in_threadpool
     from .privacy_guard import PrivacyBlocked
-    safe = await run_in_threadpool(filter_text, text)
-    async with _synth_slots:
-        result = await synthesize(safe, lang)
-    verified = await run_in_threadpool(filter_text, result.text)
+    with debug_log.step("tts_privacy_input"):
+        safe = await run_in_threadpool(filter_text, text)
+    with debug_log.step("tts_queue"):
+        await _synth_slots.acquire()
+    try:
+        with debug_log.step("elevenlabs" if settings.tts == "elevenlabs" else f"tts_{settings.tts}"):
+            result = await synthesize(safe, lang)
+    finally:
+        _synth_slots.release()
+    with debug_log.step("tts_privacy_output"):
+        verified = await run_in_threadpool(filter_text, result.text)
     if verified != result.text:
         raise PrivacyBlocked("privacy_filter_failed")
     return result
@@ -157,13 +204,16 @@ def find(text: str, lang: str, scope: str, model):
     if not enabled() or _loop is None:
         return None
     key = _key(text, lang, scope)
-    cached = _lookup(key, scope, model)
+    with debug_log.step("speech_cache_lookup"):
+        cached = _lookup(key, scope, model)
     if cached is not None:
         debug_log.note(speech_cache="hit")
+        debug_log.note(prepared_work_id=getattr(cached, "_timing_work_id", None))
         return cached
     running = _inflight.get(key)
     if running is not None and not running.cancelled():
         debug_log.note(speech_cache="joined")
+        debug_log.note(prepared_work_id=getattr(running, "_timing_work_id", None))
         return running
     debug_log.note(speech_cache="miss")
     return None
@@ -174,7 +224,8 @@ def store(text: str, lang: str, scope: str, response):
         _remember(_key(text, lang, scope), response, scope)
 
 
-def get(text: str, lang: str, scope: str, synthesize: Synthesizer, filter_text: Filter, model) -> asyncio.Future:
+def get(text: str, lang: str, scope: str, synthesize: Synthesizer, filter_text: Filter, model,
+        *, parent=None, work_name="speech_prefetch", queued_at=0) -> asyncio.Future:
     """Return a future for this utterance: finished (cache hit), running, or newly started.
 
     Must be called on the event loop. Failures are never cached.
@@ -192,30 +243,41 @@ def get(text: str, lang: str, scope: str, synthesize: Synthesizer, filter_text: 
         debug_log.note(speech_cache="joined")
         return running
     debug_log.note(speech_cache="miss")
-    task = loop.create_task(_tracked(key, scope, text, lang, synthesize, filter_text))
+    work_id = debug_log.new_id() if debug_log.enabled() else None
+    task = loop.create_task(_tracked(key, scope, text, lang, synthesize, filter_text,
+                                    parent, work_id, work_name, queued_at))
+    task._timing_work_id = work_id
+    with _lock:
+        _scopes[key] = scope
     _inflight[key] = task
     return task
 
 
-async def _tracked(key, scope, text, lang, synthesize, filter_text):
+async def _tracked(key, scope, text, lang, synthesize, filter_text, parent, work_id, work_name, queued_at):
     global _live
     _live += 1
     try:
-        result = await _produce(text, lang, synthesize, filter_text)
-        _remember(key, result, scope)
-        return result
+        with debug_log.work(work_name, parent, work_id=work_id, queued_at=queued_at):
+            result = await _produce(text, lang, synthesize, filter_text)
+            result._timing_work_id = work_id
+            _remember(key, result, scope)
+            return result
     finally:
         _live -= 1
         _inflight.pop(key, None)
+        with _lock:
+            if key not in _results:
+                _scopes.pop(key, None)
 
 
 def prefetch(text: str, lang: str, scope: str, synthesize: Synthesizer, filter_text: Filter, model):
     """Start preparing a reply from any thread; never raises and never blocks the turn."""
     if not enabled() or _loop is None or not text or not text.strip():
         return
+    parent, queued_at = debug_log.capture_parent(), time.perf_counter() if debug_log.enabled() else 0
     def start():
         try:
-            future = get(text, lang, scope, synthesize, filter_text, model)
+            future = get(text, lang, scope, synthesize, filter_text, model, parent=parent, queued_at=queued_at)
             future.add_done_callback(lambda done: done.cancelled() or done.exception())
         except Exception:
             pass
@@ -230,13 +292,14 @@ def prewarm(items: list[tuple[str, str]], synthesize: Synthesizer, filter_text: 
     only while no live reply is being synthesized."""
     if not enabled() or not getattr(settings, "speech_prewarm", True) or _loop is None:
         return
+    parent, queued_at = debug_log.capture_parent(), time.perf_counter() if debug_log.enabled() else 0
     def enqueue():
         for text, lang in items:
             key = _key(text, lang, "global")
             if key in _queued or _lookup(key, "global", model) is not None:
                 continue
             _queued.add(key)
-            _prewarm_queue.put_nowait((key, text, lang, synthesize, filter_text, model))
+            _prewarm_queue.put_nowait((key, text, lang, synthesize, filter_text, model, parent, queued_at))
     try:
         _loop.call_soon_threadsafe(enqueue)
     except RuntimeError:
@@ -245,12 +308,13 @@ def prewarm(items: list[tuple[str, str]], synthesize: Synthesizer, filter_text: 
 
 async def _prewarm_worker():
     while True:
-        key, text, lang, synthesize, filter_text, model = await _prewarm_queue.get()
+        key, text, lang, synthesize, filter_text, model, parent, queued_at = await _prewarm_queue.get()
         try:
             while _live:  # a person is waiting for a reply: let it go first
                 await asyncio.sleep(0.15)
             if _lookup(key, "global", model) is None and key not in _inflight:
-                future = get(text, lang, "global", synthesize, filter_text, model)
+                future = get(text, lang, "global", synthesize, filter_text, model,
+                             parent=parent, work_name="speech_prewarm", queued_at=queued_at)
                 try:
                     await future
                 except Exception:

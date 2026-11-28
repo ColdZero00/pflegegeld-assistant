@@ -123,3 +123,13 @@ The app needs an Anthropic **API key**; a claude.ai subscription can't be used. 
 console.anthropic.com under API Keys, then put it in `.env` as `ANTHROPIC_API_KEY=`. Either pick
 Claude in the debug panel, or set `CHAT_PROVIDER=anthropic` (model: `ANTHROPIC_CHAT_MODEL`,
 default `claude-sonnet-5-5`).
+
+
+
+## Timing provider comparisons
+
+[Timing telemetry](17-timing-logs.md) records the configured chat/voice models, local devices,
+actual answer-engine tier, request/transport spans, cache state and native Ollama counters when
+available. Compare like model/cache combinations. Browser fillers are measured separately from
+the real reply. DEBUG_TIMING=false turns off collection on both sides after restart/reload.
+Discussion content is never recorded; the former SESSION_LOG option is ignored.

@@ -9,7 +9,7 @@ A voice/text assistant that helps Austrian families prepare for the Pflegegeld (
 ## Invariants: do not break these
 
 1. **No AI arithmetic.** Hours, bands and levels come only from `backend/app/assessment_rules.py` and `rules/einstv.yaml`. Never let a model compute or decide them.
-2. **The backend owns the interview.** Models only propose facts and phrase one question. Phase changes, section approval and report generation are explicit user actions validated in `assessment.py`.
+2. **The backend owns the interview.** Models only propose facts and phrase one question. Phase changes, section approval and report generation are validated in `assessment.py`. The user authorized automatic section continuation after the visible countdown; marking a card for editing pauses it, and Continue can also be clicked.
 3. **Privacy gate.** Any text sent to an external provider goes through `sanitize_for_external` (local OpenAI Privacy Filter). Local providers use `mask_local`. Never log user text, transcripts or audio. Never store sessions outside RAM.
 4. **Only confirmed answers count** in the estimate and the report.
 5. **Wording:** "estimate", "in the range of level X", "preparation aid". Never "you qualify" or "you will get".
@@ -30,8 +30,8 @@ A voice/text assistant that helps Austrian families prepare for the Pflegegeld (
 | Switch chat model / voice at runtime (debug) | `model_switch.py`, `frontend/src/ModelSwitch.tsx` (inside `DebugPanel`, `?debug=1`) | `docs/13-ai-profiles.md`; never writes `.env`; `MODEL_SWITCH=false` turns it off |
 | Developer page vs user page | `frontend/src/main.tsx` (`/dev`), `AssessmentApp.tsx` (`developer` prop), `Progress.tsx`, `DebugPanel.tsx` | User page stays minimal: no technical notes, providers or debug panels |
 | Skip question / "I don't know" | `conversation.py` (`skip`, `_SKIP_REASONS`), `conversation_api.py` (`/skip`), `AssessmentApp.tsx` (`.voice-skip`) | Recorded as unknown with a reason for the assessor |
-| Session Q&A log (exact answers) | `session_log.py`, hooks in `Conversation.turn` / `skip`, `assessment_api.py` start/delete | `logs/sessions/*.jsonl`, ignored by Git, personal data: `SESSION_LOG=false` turns it off; tests write to a temp folder |
-| Answer analysis speed (tiers) | `fast_path.py` (rules, small model), `conversation.py` (`_turn`, `_engine`, `FILLERS`), `scripts/analyse_sessions.py` | `docs/20-fast-engine.md`; keep `FILLERS` identical to `voiceCopy.ts` `fillers` |
+| Timing telemetry | `debug_log.py`, `debug_api.py`, `frontend/src/debugLog.ts`, `shared/timing-vocabulary.json` | `docs/17-timing-logs.md`, `scripts/timing_report.py`, `scripts/analyse_sessions.py`; `DEBUG_TIMING=false` disables server and browser. Never restore conversation-content logs or CSV exports of answers |
+| Answer analysis speed (tiers) | `fast_path.py` (rules, small model), `answer_bank.py`, `rules/answer_bank.yaml`, `conversation.py` (`_turn`, `_engine`, `FILLERS`), `scripts/analyse_sessions.py` | `docs/20-fast-engine.md`; keep `FILLERS` identical to `voiceCopy.ts` `fillers`; engine statistics contain timings only |
 
 ## Working rules
 
