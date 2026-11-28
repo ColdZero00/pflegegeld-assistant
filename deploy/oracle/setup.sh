@@ -5,6 +5,7 @@
 set -euo pipefail
 REPO_URL="${1:?Usage: bash setup.sh <git repository URL>}"
 APP=/opt/gehoert
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a   # no installer questions
 
 echo "== 1/7 System packages"
 sudo apt-get update -y
