@@ -45,11 +45,17 @@ def _call(response: Response, action: Callable):
 def configuration(response: Response):
     response.headers.update(NO_STORE)
     configured = filter_configured()
+    from . import chat_providers
+    def ready_for(component: str) -> bool:
+        # The local filter is only a prerequisite when that provider is external.
+        return configured if settings.is_external(component) else True
     return AssessmentConfig(sections=assessment.SECTIONS,
                             realtime_available=False, privacy_filter_configured=configured,
                             speech_available=speech_configured(),
-                            tts_available=tts_configured() and configured,
-                            assistant_available=bool(settings.openai_api_key) and not settings.mock_llm and configured)
+                            tts_available=tts_configured() and ready_for("tts"),
+                            assistant_available=chat_providers.configured() and ready_for("chat"),
+                            profile=settings.ai_profile, chat_provider=settings.chat,
+                            stt_provider=settings.stt, tts_provider=settings.tts)
 
 
 @router.post("/start", response_model=StartResponse, status_code=201)

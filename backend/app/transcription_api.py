@@ -65,7 +65,8 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
             raise assessment.AssessmentError(409, "The interview changed while the recording was uploaded. Please answer the current question.")
         if await request.is_disconnected():
             raise assessment.AssessmentError(499, "The recording request was cancelled.")
-        transcript = await run_in_threadpool(transcribe_audio, data, snapshot.lang)
+        transcript = await (run_in_threadpool(transcribe_audio, data, snapshot.lang, media_type) if settings.stt == "openai"
+                                else run_in_threadpool(transcribe_audio, data, snapshot.lang))
         if await request.is_disconnected():
             raise assessment.AssessmentError(499, "The recording request was cancelled.")
         current = assessment.store.get(session_id, token)

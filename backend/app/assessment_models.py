@@ -129,3 +129,8 @@ class AssessmentConfig(Model):
     privacy_filter_configured: bool = False
     speech_available: bool = False
     tts_available: bool = False
+    # Which AI profile/providers this server runs (docs/13-ai-profiles.md).
+    profile: str = "hybrid"
+    chat_provider: str = "openai"
+    stt_provider: str = "local"
+    tts_provider: str = "elevenlabs"

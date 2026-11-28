@@ -14,7 +14,10 @@ router = APIRouter(prefix="/api")
 
 @router.get("/health")
 def health() -> dict:
+    from . import chat_providers
     return {"status": "ok", "llm": "mock" if settings.use_mock else settings.llm_model,
+            "profile": settings.ai_profile, "chat": chat_providers.describe(),
+            "stt": settings.stt, "tts": settings.tts,
             "rules_verified": bool(engine.load_rules()["meta"].get("verified", False))}
 
 

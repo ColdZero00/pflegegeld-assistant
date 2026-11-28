@@ -30,9 +30,45 @@ class Settings(BaseSettings):
     elevenlabs_voice_id: str = ""
     elevenlabs_model: str = "eleven_v4_turbo"
     demo_access_token: str = ""
+
+    # --- AI provider profiles (see docs/13-ai-profiles.md) ---------------------------
+    # api    : chat OpenAI, speech-to-text OpenAI, voice ElevenLabs   (needs keys only)
+    # hybrid : chat OpenAI, speech-to-text local Whisper, voice ElevenLabs
+    # local  : chat local Ollama (Qwen), speech-to-text local Whisper, voice local Piper
+    # Each *_PROVIDER below overrides the profile for that one component.
+    ai_profile: Literal["api", "hybrid", "local"] = "hybrid"
+    chat_provider: Literal["", "openai", "anthropic", "local"] = ""
+    stt_provider: Literal["", "openai", "local"] = ""
+    tts_provider: Literal["", "elevenlabs", "openai", "piper", "browser"] = ""
+    anthropic_chat_model: str = "claude-sonnet-4-5"
+    local_llm_base_url: str = "http://127.0.0.1:11434/v1"
+    local_llm_model: str = "qwen3:8b"
+    local_llm_timeout_seconds: int = Field(default=120, ge=5, le=600)
+    openai_stt_model: str = "gpt-4o-mini-transcribe"
+    openai_tts_model: str = "gpt-4o-mini-tts"
+    openai_tts_voice: str = "alloy"
+    piper_voice_de: str = ""
+    piper_voice_en: str = ""
     rules_dir: Path = REPO_ROOT / "rules"
     demo_dir: Path = REPO_ROOT / "demo"
     frontend_dist: Path = REPO_ROOT / "frontend" / "dist"
+
+    @property
+    def chat(self) -> str:
+        return self.chat_provider or {"api": "openai", "hybrid": "openai", "local": "local"}[self.ai_profile]
+
+    @property
+    def stt(self) -> str:
+        return self.stt_provider or {"api": "openai", "hybrid": "local", "local": "local"}[self.ai_profile]
+
+    @property
+    def tts(self) -> str:
+        return self.tts_provider or {"api": "elevenlabs", "hybrid": "elevenlabs", "local": "piper"}[self.ai_profile]
+
+    def is_external(self, component: str) -> bool:
+        """True when user-derived text/audio for this component leaves the machine."""
+        provider = {"chat": self.chat, "stt": self.stt, "tts": self.tts}[component]
+        return provider not in ("local", "piper", "browser")
 
     @property
     def use_mock(self) -> bool:

@@ -90,6 +90,11 @@ def _provider_failure(message: dict) -> SynthesisUnavailable:
 
 def tts_configured() -> bool:
     """Check explicit setup without connecting to the provider or loading OPF."""
+    if settings.tts == "browser":
+        return False
+    if settings.tts in ("openai", "piper"):
+        from . import voice_providers
+        return voice_providers.openai_configured() if settings.tts == "openai" else voice_providers.piper_configured()
     return bool(settings.elevenlabs_api_key.strip()
                 and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", settings.elevenlabs_voice_id)
                 and settings.elevenlabs_model == MODEL_ID
@@ -131,6 +136,36 @@ def _spoken_key(text: str) -> str:
 
 
 async def synthesize_filtered(text: str, lang: Language) -> SpeechResponse:
+    """Dispatch to the configured voice provider (TTS_PROVIDER / AI_PROFILE)."""
+    if settings.tts in ("openai", "piper"):
+        return await _synthesize_alternative(text, lang)
+    return await _synthesize_elevenlabs(text, lang)
+
+
+async def _synthesize_alternative(text: str, lang: Language) -> SpeechResponse:
+    from starlette.concurrency import run_in_threadpool
+    from . import voice_providers
+    if not tts_configured():
+        raise SynthesisUnavailable("Speech playback is not configured. Please read the displayed text.")
+    if not text.strip() or len(text) > MAX_TEXT or lang not in ("de", "en"):
+        raise SynthesisUnavailable("This speech message is too long or empty. Please read the displayed text.")
+    try:
+        audio, characters, starts, ends = await asyncio.wait_for(
+            run_in_threadpool(voice_providers.synthesize, settings.tts, text, lang), TIMEOUT_SECONDS)
+    except asyncio.TimeoutError:
+        raise SynthesisUnavailable("Speech playback timed out. Please read the displayed text.") from None
+    except Exception as error:
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        if status in (401, 403):
+            raise SynthesisUnavailable("Speech credentials are unavailable. Please read the displayed text.", code="access") from None
+        if status == 429:
+            raise SynthesisUnavailable("The speech service's usage limit has been reached. Please read the displayed text.") from None
+        raise SynthesisUnavailable() from None
+    return SpeechResponse(audio_base64=audio, text=text, alignment=CharacterAlignment(
+        characters=characters, character_start_times_seconds=starts, character_end_times_seconds=ends))
+
+
+async def _synthesize_elevenlabs(text: str, lang: Language) -> SpeechResponse:
     """Synthesize one already filtered utterance, never falling back to a model.
 
     PCM avoids codec buffering at turn boundaries. Dialogue alignment segments

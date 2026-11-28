@@ -192,3 +192,18 @@ def sanitize_payload(payload):
             return value
         raise PrivacyBlocked("privacy_filter_failed")
     return visit(payload)
+
+
+
+def mask_local(text: str) -> str:
+    """Text that stays on this machine: deterministic pattern masking only (no OPF needed)."""
+    if not isinstance(text, str) or not text.strip():
+        raise PrivacyBlocked("privacy_rephrase")
+    if len(text) > 40000:
+        raise PrivacyBlocked("privacy_text_too_long")
+    return redact(text)
+
+
+def ready_for(component: str) -> bool:
+    """Privacy prerequisite for a component: the local OPF only when its provider is external."""
+    return filter_configured() if settings.is_external(component) else True

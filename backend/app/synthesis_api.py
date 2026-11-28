@@ -8,11 +8,17 @@ from starlette.concurrency import run_in_threadpool
 
 from . import assessment
 from .assessment_api import NO_STORE, Token, error_headers
-from .privacy_guard import PrivacyBlocked, sanitize_for_external
+from .config import settings
+from .privacy_guard import PrivacyBlocked, mask_local, sanitize_for_external
 from .synthesis import SpeechRequest, SpeechResponse, SynthesisUnavailable, synthesize_filtered
 
 router = APIRouter(prefix="/api/assessment", tags=["speech"])
 _synthesis_slots = BoundedSemaphore(2)
+
+
+def _filter(text: str) -> str:
+    # Looked up at call time so tests can patch sanitize_for_external.
+    return sanitize_for_external(text) if settings.is_external("tts") else mask_local(text)
 
 
 def _current(session_id: str, token: str, revision: int):
@@ -35,7 +41,7 @@ async def speech(session_id: str, req: SpeechRequest, request: Request, token: T
             raise SynthesisUnavailable("Speech playback is busy. Please read the displayed text.", 429)
         # Assistant replies can repeat a person's words. Filter every utterance,
         # including greetings and error messages, before constructing a socket.
-        safe = await run_in_threadpool(sanitize_for_external, req.text)
+        safe = await run_in_threadpool(_filter, req.text)
         _current(session_id, token, req.revision)
         if await request.is_disconnected():
             raise assessment.AssessmentError(499, "The speech request was cancelled.")
@@ -50,7 +56,7 @@ async def speech(session_id: str, req: SpeechRequest, request: Request, token: T
                 # Provider-normalized characters are also untrusted. Refuse
                 # playback if the local filter detects any new identifier,
                 # since replacing captions alone would leave it in the audio.
-                verified = await run_in_threadpool(sanitize_for_external, result.text)
+                verified = await run_in_threadpool(_filter, result.text)
                 if verified != result.text:
                     raise PrivacyBlocked("privacy_filter_failed")
                 _current(session_id, token, req.revision)

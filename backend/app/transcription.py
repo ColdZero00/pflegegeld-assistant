@@ -1,8 +1,10 @@
-"""Local-only speech recognition; uploaded audio is decoded and used in RAM.
+"""Speech recognition; uploaded audio is decoded and used in RAM.
 
-No request-time downloads, audio files, transcript logging or external speech API.
-Only the already existing conversation adapter may contact a model provider,
-after its local Privacy Filter has checked the transcription and context.
+STT_PROVIDER=local (default in the hybrid/local profiles): faster-whisper on this
+machine, no request-time downloads, audio files or transcript logging.
+STT_PROVIDER=openai (api profile): the recording is sent to the OpenAI transcription
+API. Audio cannot pass the text privacy filter, so this is documented as the one
+unfiltered boundary of the all-API profile (docs/13-ai-profiles.md).
 """
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -41,6 +43,8 @@ def _checkpoint() -> Path:
 
 
 def speech_configured() -> bool:
+    if settings.stt == "openai":
+        return bool(settings.openai_api_key.strip())
     try:
         _checkpoint()
         return find_spec("faster_whisper") is not None and find_spec("av") is not None
@@ -108,7 +112,40 @@ def _get_model():
     return _model
 
 
-def transcribe_audio(data: bytes, lang: str) -> str:
+_EXTENSIONS = {"audio/webm": "webm", "audio/mp4": "mp4", "audio/ogg": "ogg", "audio/wav": "wav",
+               "audio/x-wav": "wav", "audio/mpeg": "mp3"}
+
+
+def _transcribe_openai(data: bytes, lang: str, media_type: str) -> str:
+    import httpx
+    if not settings.openai_api_key.strip():
+        raise AssessmentError(503, "Speech recognition is not configured. Please type your answer.", "speech_unavailable")
+    try:
+        with httpx.Client(timeout=60, follow_redirects=False) as client:
+            response = client.post("https://api.openai.com/v1/audio/transcriptions",
+                headers={"Authorization": f"Bearer {settings.openai_api_key}"},
+                data={"model": settings.openai_stt_model, "language": lang, "response_format": "json"},
+                files={"file": (f"answer.{_EXTENSIONS.get(media_type, 'webm')}", data, media_type)})
+            response.raise_for_status()
+            text = str(response.json().get("text", "")).strip()
+    except httpx.HTTPError:
+        raise AssessmentError(503, "The speech service is unavailable. Please type your answer.", "speech_unavailable") from None
+    if not text:
+        raise AssessmentError(422, "No speech was found. Please record your answer again.", "no_speech")
+    if len(text) > 4000:
+        raise AssessmentError(422, "Please record a shorter answer or type it instead.", "too_long")
+    return text
+
+
+def transcribe_audio(data: bytes, lang: str, media_type: str = "audio/webm") -> str:
+    if settings.stt == "openai":
+        if not data or len(data) > getattr(settings, "speech_max_bytes", 8 * 1024 * 1024):
+            raise AssessmentError(413 if data else 422, "Please record a shorter answer or type it instead.", "too_long" if data else "no_speech")
+        return _transcribe_openai(data, lang, media_type)
+    return _transcribe_local(data, lang)
+
+
+def _transcribe_local(data: bytes, lang: str) -> str:
     if not data or len(data) > getattr(settings, "speech_max_bytes", 8 * 1024 * 1024):
         raise AssessmentError(413 if data else 422, "Please record a shorter answer or type it instead.", "too_long" if data else "no_speech")
     if not _inference.acquire(blocking=False):

@@ -18,7 +18,13 @@ from pydantic import Field, ValidationError
 from . import assessment
 from .assessment_models import Command, Facts, Model, SessionSnapshot
 from .config import settings
-from .privacy_guard import PrivacyBlocked, sanitize_for_external
+from . import chat_providers
+from .privacy_guard import PrivacyBlocked, mask_local, sanitize_for_external
+
+
+def sanitize_for(component: str, text: str) -> str:
+    # External chat: fail-closed local OPF. Local chat: text never leaves the machine.
+    return sanitize_for_external(text) if settings.is_external(component) else mask_local(text)
 
 
 class TurnRequest(Command):
@@ -220,47 +226,31 @@ def _readiness(text: str) -> str:
 
 def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
     """Privacy guard precedes client creation and every provider request."""
-    safe_text = sanitize_for_external(safe_text)
+    safe_text = sanitize_for("chat", safe_text)
     question = assessment.QUESTIONS.get(snapshot.question_id)
     # Structured form fields may have been entered before a conversational turn.
     # Re-filter ALL patient-derived context, not just the newest utterance.
     known = snapshot.answers.get(snapshot.question_id) if snapshot.question_id else None
-    safe_known = (sanitize_for_external(json.dumps(known.facts.model_dump(exclude_none=True), ensure_ascii=False))
+    safe_known = (sanitize_for("chat", json.dumps(known.facts.model_dump(exclude_none=True), ensure_ascii=False))
                   if known else "{}")
     context = {"phase": snapshot.phase, "lang": snapshot.lang,
                "question": question.model_dump() if question else None,
                "missing_fields": snapshot.missing_fields,
                "next_observation": next_observation(snapshot),
                "known_facts": safe_known}
-    tool = {"type": "function", "function": {
+    tool = {
         "name": "record_interview_turn",
         "description": "Propose supported observations or one clarification, never advance the interview yourself.",
         "parameters": Proposal.model_json_schema(),
-    }}
+    }
     try:
-        with httpx.Client(timeout=40, follow_redirects=False) as client:
-            response = client.post("https://api.openai.com/v1/chat/completions", headers={
-                "Authorization": f"Bearer {settings.openai_api_key}",
-                "Content-Type": "application/json",
-            }, json={
-                "model": settings.interview_model, "store": False,
-                "messages": [
-                    {"role": "system", "content": INSTRUCTIONS},
-                    {"role": "user", "content": "CONTEXT\n" + json.dumps(context, ensure_ascii=False)
-                     + "\nUSER ANSWER\n" + safe_text},
-                ],
-                "tools": [tool],
-                "tool_choice": {"type": "function", "function": {"name": "record_interview_turn"}},
-                "parallel_tool_calls": False, "max_completion_tokens": 1200,
-            })
-            response.raise_for_status()
-            body = response.json()
-        calls = body["choices"][0]["message"]["tool_calls"]
-        if len(calls) != 1 or calls[0]["function"]["name"] != "record_interview_turn":
-            raise ValueError("Unexpected provider output")
+        arguments = chat_providers.call_tool(
+            INSTRUCTIONS,
+            "CONTEXT\n" + json.dumps(context, ensure_ascii=False) + "\nUSER ANSWER\n" + safe_text,
+            tool)
         # Do not expose or retain provider-generated identifiers either.
         try:
-            safe_result = sanitize_for_external(calls[0]["function"]["arguments"])
+            safe_result = sanitize_for("chat", arguments)
         except PrivacyBlocked:
             # The already-filtered request was sent; do not label a rejected
             # provider reply as a pre-request privacy block.
@@ -365,9 +355,9 @@ class Conversation:
                 response = TurnResponse(session=current, reply=reply, redacted_text="", privacy_redacted=False)
                 self._remember(cache, req, fingerprint, response)
                 return response
-            if not settings.openai_api_key or settings.mock_llm:
+            if not chat_providers.configured():
                 raise assessment.AssessmentError(503, "The conversational assistant is unavailable. Please use the structured form.", "ai_unavailable")
-            safe_text = sanitize_for_external(req.text)
+            safe_text = sanitize_for("chat", req.text)
             result = propose(snapshot, safe_text)
             if assessment.store.get(session_id, token).revision != snapshot.revision:
                 raise assessment.AssessmentError(409, "The interview changed while the assistant was replying. Please review the current question.")
