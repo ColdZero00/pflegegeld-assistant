@@ -157,6 +157,44 @@ def _one_question(reply: str, snapshot: SessionSnapshot) -> str:
             "Could you describe that point in a little more detail?")
 
 
+def _stale(reply: str, before: SessionSnapshot, after: SessionSnapshot) -> bool:
+    """The model copied CONTEXT.next_observation, but the answer already covered that item."""
+    suggested = next_observation(before)
+    return bool(suggested and reply.strip() == suggested["question"] and suggested["field"] not in after.missing_fields)
+
+
+def _parse_proposal(raw: str) -> Proposal:
+    """Strict parse first; if that fails, drop only invalid parts (never invent values).
+
+    Small local models occasionally return one bad field (an unknown enum value, an
+    unknown key, a wrong type). Keeping the valid facts is safer than failing the turn;
+    the backend still validates everything and the user reviews every section.
+    """
+    try:
+        return Proposal.model_validate_json(raw)
+    except ValidationError:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise
+    if isinstance(data.get("arguments"), dict):
+        data = data["arguments"]
+    action = data.get("action") if data.get("action") in ("clarify", "save", "unknown", "answer_question") else "clarify"
+    reply = data.get("reply") if isinstance(data.get("reply"), str) else ""
+    facts_in = data.get("facts") if isinstance(data.get("facts"), dict) else {}
+    facts: dict = {}
+    for key, value in facts_in.items():
+        if key not in Facts.model_fields or value is None:
+            continue
+        if key == "tasks" and isinstance(value, dict):
+            value = {k: v for k, v in value.items() if v in ("independent", "partial", "dependent", "unknown")}
+        try:
+            Facts.model_validate({key: value})
+            facts[key] = value
+        except ValidationError:
+            continue
+    return Proposal.model_validate({"action": action, "reply": reply[:2000], "facts": facts})
+
+
 def _fallback_reply(snapshot: SessionSnapshot) -> str:
     """Deterministic follow-up when a provider returned facts but no reply text."""
     focused = next_observation(snapshot)
@@ -273,7 +311,7 @@ def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
             # The already-filtered request was sent; do not label a rejected
             # provider reply as a pre-request privacy block.
             raise assessment.AssessmentError(502, "The assistant's reply could not be verified. Please rephrase or use the structured form.", "assistant_failed") from None
-        return Proposal.model_validate_json(safe_result)
+        return _parse_proposal(safe_result)
     except PrivacyBlocked:
         raise
     except httpx.HTTPStatusError as error:
@@ -411,7 +449,7 @@ class Conversation:
                          "Please review and correct this section. The interview continues only after you confirm it.")
             elif next_snapshot.question_id != snapshot.question_id and next_snapshot.question_id:
                 reply = assessment.QUESTIONS[next_snapshot.question_id].prompt.model_dump()[snapshot.lang]
-            elif not result.reply.strip():
+            elif not result.reply.strip() or _stale(result.reply, snapshot, next_snapshot):
                 reply = _fallback_reply(next_snapshot)
             elif result.action == "answer_question":
                 reply = result.reply

@@ -491,3 +491,26 @@ def test_missing_reply_from_a_local_model_falls_back_to_the_next_question(interv
     body = response.json()
     assert body["reply"].endswith("?") and body["session"]["question_id"] == "dressing"
     assert body["reply"] == chat.next_observation(chat.SessionSnapshot.model_validate(body["session"]))["question"]
+
+
+def test_lenient_parse_drops_only_invalid_parts():
+    raw = json.dumps({"action": "save", "facts": {"ability": "selbststaendig", "physical_help": True,
+                      "frequency": "daily", "invented": 1, "tasks": {"washing": "dependent", "teeth_or_dentures": "maybe"}}})
+    proposal = chat._parse_proposal(raw)
+    assert proposal.action == "save" and proposal.reply == ""
+    assert proposal.facts.ability is None and proposal.facts.physical_help is True and proposal.facts.frequency == "daily"
+    assert proposal.facts.tasks == {"washing": "dependent"}
+
+
+def test_stale_copied_question_is_replaced(interview, monkeypatch):
+    client, session, headers = interview
+    current = client.post(f"/api/assessment/{session['id']}/ready", headers=headers,
+                          json={"revision": 0, "command_id": "ready"}).json()
+    snapshot = chat.SessionSnapshot.model_validate(current)
+    copied = chat.next_observation(snapshot)["question"]
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal.model_validate(
+        {"action": "clarify", "reply": copied, "facts": {"ability": "partial", "physical_help": True}}))
+    body = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+        json={"revision": current["revision"], "command_id": "stale", "text": "Ich brauche Hilfe beim Anziehen."}).json()
+    assert body["reply"] != copied and body["reply"].endswith("?")

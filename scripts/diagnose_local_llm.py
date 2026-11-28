@@ -24,6 +24,8 @@ ANSWER = "Meine Mutter braucht jeden Morgen Hilfe beim Anziehen, weil ihre Finge
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default=None)
+    parser.add_argument("--question", default="dressing", help="question id, e.g. body_care")
+    parser.add_argument("--answer", default=ANSWER)
     args = parser.parse_args()
     settings.ai_profile = "local"
     settings.chat_provider = "local"
@@ -43,6 +45,12 @@ def main() -> int:
     store = assessment.AssessmentStore()
     created = store.create("de")
     snapshot = store.ready(created.session.id, created.access_token, 0, "ready")
+    session = store._sessions[created.session.id]
+    for section_index, section in enumerate(assessment.SECTIONS):
+        for question_index, item in enumerate(section.questions):
+            if item.id == args.question:
+                session.section_index, session.question_index = section_index, question_index
+    snapshot = store.get(created.session.id, created.access_token)
     question = assessment.QUESTIONS[snapshot.question_id]
     context = {"phase": snapshot.phase, "lang": snapshot.lang, "question": question.model_dump(),
                "missing_fields": snapshot.missing_fields, "next_observation": conversation.next_observation(snapshot),
@@ -53,7 +61,7 @@ def main() -> int:
         start = time.perf_counter()
         try:
             raw = chat_providers.call_tool(conversation.INSTRUCTIONS,
-                                           "CONTEXT\n" + json.dumps(context, ensure_ascii=False) + "\nUSER ANSWER\n" + ANSWER, tool)
+                                           "CONTEXT\n" + json.dumps(context, ensure_ascii=False) + "\nUSER ANSWER\n" + args.answer, tool)
             seconds = time.perf_counter() - start
             print(f"\nAttempt {attempt}: {seconds:.1f} s\nRaw arguments:\n{raw[:2000]}")
             try:
