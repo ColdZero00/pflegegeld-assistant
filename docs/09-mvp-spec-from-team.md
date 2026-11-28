@@ -1,3 +1,5 @@
+> Historical team MVP specification, preserved from the original document. Its card/calculator demo and benefit figures are not a description or validation of the current default interview. For current behavior, setup and limits, see [implementation](10-interview-implementation.md), [hosting](11-laptop-hosting.md) and [ElevenLabs voice](12-elevenlabs-voice.md).
+
 AAU AI Hackathon 2026 · University Challenge “The $15-an-Hour Expert”
 
 *Principle: we don't decide anything. The assessor and the pension

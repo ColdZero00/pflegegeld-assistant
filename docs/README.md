@@ -1,5 +1,17 @@
 # Docs
 
+Start with the [project README](../README.md) for installation and daily startup. These are the current implementation guides:
+
+| Guide | Use it for |
+| --- | --- |
+| [10 — Interview implementation](10-interview-implementation.md) | Current workflow, environment settings, local Privacy Filter/Whisper setup, availability flags, API contracts and validation limits. |
+| [11 — Laptop hosting](11-laptop-hosting.md) | Phone HTTPS access, start/stop/restart, reboot behavior, new invitations and hidden-process/port-conflict recovery. |
+| [12 — ElevenLabs voice](12-elevenlabs-voice.md) | Website key/voice selection, `.env` settings, v4 Turbo playback, aligned letter captions and fallback troubleshooting. |
+
+For development, see the [backend](../backend/README.md), [frontend](../frontend/README.md) and [contribution](../CONTRIBUTING.md) guides. The default six-activity interview, structured form and legacy card calculator are separate flows. Earlier plans/specifications below are preserved as historical material; their proposed browser speech, ten-card workflow and hours/level demo are not the current default architecture. Research tables and legal figures in those documents are not newly verified by this documentation update.
+
+## Document catalog
+
 | File | Content |
 |---|---|
 | `00-hackathon-overview.md` | Early overview: both challenges, decisions log |
@@ -8,12 +20,12 @@
 | `04-plan-48h.md` | Generic 48 h plan |
 | `05-research-local-ideas.md` | Carinthia/agriculture idea research |
 | `06-research-accounting-ai.md` | Accounting-AI market research (fallback idea) |
-| `07-plan-pflegegeld.md` | **Build plan for the chosen idea** (stack, voice, split, timeline) |
-| `08-mvp-review-notes.md` | Review of the team MVP spec: must-fix items |
-| `09-mvp-spec-from-team.md` | Team MVP spec (Markdown copy of `team/Pflegegeld_Assistant_MVP.docx`) |
+| `07-plan-pflegegeld.md` | Historical build plan (initial stack, voice, split, timeline); current implementation is in guide 10 |
+| `08-mvp-review-notes.md` | Historical review of the original card/calculator MVP; unresolved domain/rule notes |
+| `09-mvp-spec-from-team.md` | Original team MVP spec (Markdown copy of `team/Pflegegeld_Assistant_MVP.docx`), preserved for reference |
 | `10-interview-implementation.md` | Implemented section-based interview, local Privacy Filter setup, API and validation |
 | `11-laptop-hosting.md` | Host on your laptop, test from a phone, and share a protected temporary HTTPS invitation |
 | `12-elevenlabs-voice.md` | Create an ElevenLabs key, choose a voice, and enable v4 Turbo with synchronized letter subtitles |
 | `team/` | Original documents from teammates |
 | `pitch/` | Pitch outline, facts with sources, demo script |
-| `html/` | HTML copies of some docs for easy viewing |
+| `html/` | HTML copies of early research/plans; current setup guides are Markdown 10–12 above |

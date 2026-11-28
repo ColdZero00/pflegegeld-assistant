@@ -18,55 +18,76 @@ Privacy: sessions and filtered conversation replies live temporarily in backend 
 
 The original ten-question card/calculator demo is preserved at **`/?demo=legacy`**. Its deterministic rule engine and PDF remain available; its rule table is still unverified. Both legacy Anthropic call paths now require local privacy filtering too.
 
-## Quick start (local)
+## Setup once
 
 Requirements: Python 3.11+, Node 20+, a modern browser with microphone recording support. Phone microphone access requires HTTPS; see laptop sharing below.
 
-```bash
-# 1) Backend (terminal 1)
-cd backend
-python -m venv .venv
-.venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
-pip install -r requirements-dev.txt
-uvicorn app.main:app --reload --port 8000
+From the repository root in PowerShell:
 
-# 2) Frontend (terminal 2)
-cd frontend
-npm install
-npm run dev                       # http://localhost:5173  (proxies /api to port 8000)
+```powershell
+python -m venv backend/.venv
+.\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt
+npm --prefix frontend ci
 ```
 
 **No API key needed** for the structured interview at `/?demo=forms`, section reviews and PDF. The legacy demo also supports mock extraction without a key. The default conversational screen requires configured AI and local privacy filtering.
 
-For optional conversational clarification, copy `.env.example` to `.env`, configure `OPENAI_API_KEY`, install and provision the local Privacy Filter, and restart the backend. See [interview implementation and privacy setup](docs/10-interview-implementation.md). Merely setting an API key does not enable unfiltered external processing. `ANTHROPIC_API_KEY` is used only by the legacy flow.
+If `.env` does not exist yet, copy `.env.example` to `.env`. If it already exists, keep it and fill in missing settings; do not overwrite your keys or model paths. The backend reads `.env` itself, regardless of VS Code's terminal environment-injection setting. `.env` is ignored by Git; `.env.example` is the shared template. Configuration changes require a server restart.
 
-**One-process mode (what we host):** `cd frontend && npm run build`, then start the backend. It serves the built frontend at http://localhost:8000.
+| Feature | Setup | Configuration in `.env` |
+| --- | --- | --- |
+| Conversational interview | OpenAI API account and locally installed Privacy Filter package/checkpoint | `OPENAI_API_KEY`, `INTERVIEW_MODEL`, `PRIVACY_FILTER_CHECKPOINT`, `PRIVACY_FILTER_DEVICE`, `MOCK_LLM=false` |
+| Microphone answers | `backend/requirements-speech.txt` and locally provisioned faster-whisper model | `SPEECH_MODEL_PATH`, `SPEECH_DEVICE` |
+| Aligned assistant voice | ElevenLabs API key with Text to Speech permission and selected voice | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL=eleven_v4_turbo` |
+| Structured form, review and PDF | Ordinary backend/frontend dependencies | No API key or downloaded model required |
 
-Windows shortcut after dependencies are installed: `.\scripts\run-local.ps1` builds and serves the complete app at `http://127.0.0.1:8000`. It also recognizes a portable Node installation in the ignored `.tools/` folder.
+Follow [Privacy Filter and local transcription setup](docs/10-interview-implementation.md), then [ElevenLabs key/voice setup](docs/12-elevenlabs-voice.md). Setting a key alone does not bypass filtering or prove provider account access. `MOCK_LLM=true` provides canned extraction in the legacy demo and disables the current conversational assistant; it does not create a mock conversation on `/`. `ANTHROPIC_API_KEY` is used only by the legacy flow.
 
-**Phone access and a shareable HTTPS link:** `.\scripts\start-laptop.ps1` runs the app on your laptop behind an invitation-protected temporary Cloudflare URL. Keep the laptop awake and terminal open. Cloudflare relays recordings before local transcription. See [laptop hosting and sharing](docs/11-laptop-hosting.md).
+## Start, stop and restart on Windows
 
-For local transcription, install `backend/requirements-speech.txt`, run `python scripts/setup_speech_model.py`, and set the printed `SPEECH_MODEL_PATH` in `.env`. See [speech setup](docs/10-interview-implementation.md#server-speech-recognition).
+For phone access and a shareable HTTPS link, install `cloudflared` as described in [laptop hosting](docs/11-laptop-hosting.md), then run from the project folder:
 
-For the ElevenLabs voice, create a Text to Speech API key, choose a voice, and set `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, and `ELEVENLABS_MODEL=eleven_v4_turbo` in your existing `.env`. Follow the [step-by-step ElevenLabs setup](docs/12-elevenlabs-voice.md). API keys remain on the backend.
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-laptop.ps1 -Port 8010
+```
 
-Shortcut: `.\scripts\dev.ps1` (Windows) or `./scripts/dev.sh` starts both.
+This builds the frontend, starts FastAPI on loopback and starts an invitation-protected Cloudflare tunnel. Open/share the complete printed `https://...trycloudflare.com#invite=...` link. Cloudflare proxies traffic, including recordings before local transcription. Keep this terminal open and the laptop awake. The script's default port is 8000; the explicit 8010 above keeps the shared demo separate from ordinary development.
 
-Tests: `cd backend && pytest -q` and `cd frontend && npm run build`. CI runs both on every push.
+To restart after editing `.env`, press **Ctrl+C in that same terminal**, then run the command again. A laptop reboot stops the app and tunnel; they do not start automatically. After reboot, open a terminal in the project folder and run the same command. Each run creates a new invitation and hostname: use/share the new link. In-progress sessions are lost when the server stops; setup files and model assets remain installed.
 
-## Hosted demo
+If port 8010 is already in use and no server terminal is visible, see [port-conflict recovery](docs/11-laptop-hosting.md#port-already-in-use-or-no-visible-terminal). The backend launched by the sharing script is hidden, so there is no separate Python window to close.
 
-Link: _TBD (add before submission)_
+For laptop-only use, without a tunnel:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-local.ps1
+```
+
+Open <http://127.0.0.1:8000>, or <http://127.0.0.1:8000/?demo=forms> for the form. Ctrl+C stops this local server. Both scripts use `backend/.venv` directly and recognize a portable Node installation under ignored `.tools/`; activating the virtual environment is optional.
+
+## Development and validation
+
+For separate FastAPI/Vite development servers with reload, follow the [backend](backend/README.md) and [frontend](frontend/README.md) READMEs. Vite runs on port 5173 and proxies `/api` to backend port 8000. `scripts/dev.ps1` / `scripts/dev.sh` are shortcuts for that two-server workflow; they do not create a phone HTTPS invitation.
+
+From the repository root:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pytest -q backend/tests
+npm --prefix frontend test
+npm --prefix frontend run build
+```
+
+CI runs these checks. Provider/audio lifecycle tests use mocks; successful tests do not certify live account access, local filtering accuracy or every phone/browser. See [validation and limits](docs/10-interview-implementation.md#validation-and-remaining-scope). Temporary demo links and invitation tokens are not recorded in source control.
 
 ## Repo layout
 
 ```
-backend/    FastAPI app: schemas (the card contract), rule engine, LLM wrapper, privacy filter, PDF, tests
+backend/    FastAPI: RAM interview, OpenAI adapter, local filtering/ASR, ElevenLabs TTS, PDF, tests; legacy calculator
 rules/      einstv.yaml (activity hours, levels, amounts), questions.yaml, SOURCES.md  <- domain owner edits here
-frontend/   React + Vite + TypeScript (skeleton: one screen with the full loop)
+frontend/   React + Vite + TypeScript: voice conversation, structured form and legacy card screen
 demo/       fictional persona + scripted demo answers
-docs/       research, plan, MVP spec, review notes, pitch/
-scripts/    dev start scripts
+docs/       current setup/implementation guides; historical research, plans, MVP spec and pitch/
+scripts/    local/dev/sharing launchers and explicit model-asset setup
 .github/    CI workflow, PR template
 ```
 
@@ -76,7 +97,7 @@ How we work (ownership, git rules): see `CONTRIBUTING.md`.
 
 `GET /health` · `GET /questions` · `POST /extract` · `POST /calculate` · `POST /explain` · `POST /voice-command` · `POST /report` (PDF) · `GET /demo/persona`
 
-The new session API lives under `/api/assessment`: `/config`, `/start`, and bearer-scoped `/{id}`, `/{id}/ready`, `/{id}/answer`, `/{id}/unknown`, `/{id}/turn`, `/{id}/confirm-section`, `/{id}/report`. Delete `/{id}` to finish and clear the session. See the implementation guide for contracts.
+The current session API lives under `/api/assessment`: `/config`, `/start`, and bearer-scoped `/{id}`, `/{id}/ready`, `/{id}/answer`, `/{id}/unknown`, `/{id}/turn`, `/{id}/audio-turn`, `/{id}/speech`, `/{id}/language`, `/{id}/confirm-section`, `/{id}/repeat-section`, `/{id}/report`. Delete `/{id}` to finish and clear the session. Sharing additionally requires the invitation header. See [API contracts](docs/10-interview-implementation.md#sessionapi-contracts).
 
 ## Status
 
@@ -91,6 +112,6 @@ The new session API lives under `/api/assessment`: `/config`, `/start`, and bear
 | Rules and domain | `rules/`, `backend/app/engine.py` | TBD |
 | Backend and LLM | `backend/app/` | TBD |
 | Frontend | `frontend/` | TBD |
-| Voice, PDF, deploy, README | `backend/app/report.py`, `frontend/src/useSpeech.ts` | TBD |
+| Voice, PDF, hosting, README | `backend/app/transcription*.py`, `backend/app/synthesis*.py`, `backend/app/assessment_report.py`, `frontend/src/useAssistantSpeech.ts`, `frontend/src/useAudioRecorder.ts`, `scripts/` | TBD |
 
 Team: Vlad, Sergei, Pavel, Ibrahim.

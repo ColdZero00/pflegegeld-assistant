@@ -1,5 +1,7 @@
 # Review notes on the team MVP doc (Pflegegeld_Assistant_MVP.docx)
 
+> Historical review of the original card/calculator MVP, retained at `?demo=legacy`. The current default is a six-activity interview with reviewed-observations PDF and no hours/level calculation. Use [guide 10](10-interview-implementation.md) for implemented behavior; the domain-validation notes below have not been resolved by the voice/UI changes.
+
 Overall: clear, well scoped, and the "prepare, don't decide" wording is exactly right. The flow, the three voice patterns and the yellow "occasional" card are good decisions. Items below need a fix or a check **before the pitch**.
 
 ## Must fix

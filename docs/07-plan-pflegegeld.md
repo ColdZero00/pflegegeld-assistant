@@ -1,5 +1,7 @@
 # Build plan: Pflegegeld assistant (Challenge 02)
 
+> Historical plan from 27 November 2026. The current default uses a six-activity, section-reviewed interview with local server transcription, OpenAI after local filtering, and ElevenLabs v4 Turbo letter-aligned playback. See [current implementation](10-interview-implementation.md), [hosting/restart](11-laptop-hosting.md) and [voice setup](12-elevenlabs-voice.md). The card/calculator plan below remains relevant to `?demo=legacy`; it is not the current setup guide.
+
 Decision: we build the voice-based Pflegegeld assessment-prep assistant. Status of this doc: draft v1, 27.11.2026. Items marked **verify** need a quick check before we rely on them.
 
 ## 1. Jury criteria (30 points) and what they mean for us

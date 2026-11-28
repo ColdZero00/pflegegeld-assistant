@@ -1,6 +1,6 @@
 # Section-based interview: implementation and privacy setup
 
-This technical slice extends the existing React/TypeScript and FastAPI app. It uses six representative adult questions: dressing, hygiene, medication, meal preparation, indoor mobility and obtaining necessities. It does not claim complete legal coverage or calculate hours from these partial observations.
+This technical slice extends the existing React/TypeScript and FastAPI app. It uses two sections of three representative adult activities: dressing, hygiene, medication, meal preparation, indoor mobility and obtaining necessities. Each activity can take several conversational turns. It does not claim complete legal coverage or calculate hours from these partial observations. Earlier ten-card plans and the team MVP document are historical; they describe the retained legacy flow rather than the default screen.
 
 ## Run without external AI
 
@@ -8,9 +8,41 @@ Follow the root README's Python and Node setup. Start FastAPI on port 8000 and V
 
 The detailed form at `/?demo=forms`, readiness check, review/corrections, unknown answers, report and deletion work without any API key or model download. The default page is now a minimal conversational screen and needs the configured assistant. Unanswered booleans are not defaulted to false. Partial facts stay on the active question; explicit unknown answers retain their reason and source.
 
+`MOCK_LLM=true` enables canned legacy extraction and disables the default conversational assistant; it does not replace OpenAI conversation with canned replies. Recognition and synthesis are independent: without local Whisper, type answers; without ElevenLabs, use the local voice/text fallback. The browser calls our FastAPI backend for all current interview provider operations.
+
+## Configuration and availability
+
+Keep secrets in the root `.env`, created from `.env.example` only when it does not already exist. Preserve existing values when adding new settings. Pydantic Settings reads `.env` and `../.env` relative to the process working directory; the supplied hosting scripts use the repository root. Run manual commands from the root or `backend` so the project settings can be found. The VS Code `python.terminal.useEnvFile` setting is optional for this workflow. Process environment variables override file values. Restart the backend after editing `.env`; see [restart and reboot instructions](11-laptop-hosting.md#restart-after-editing-env).
+
+| Settings | Default / role |
+| --- | --- |
+| `OPENAI_API_KEY`, `INTERVIEW_MODEL`, `MOCK_LLM` | Server-side OpenAI key; model `gpt-4.1-mini`; mock switch defaults to `false`. |
+| `PRIVACY_FILTER_CHECKPOINT`, `PRIVACY_FILTER_DEVICE` | Explicit local original checkpoint directory; device `cpu` or `cuda` (default `cpu`). |
+| `SPEECH_MODEL_PATH`, `SPEECH_DEVICE` | Explicit local faster-whisper checkpoint; device defaults to `cpu`. |
+| `SPEECH_MAX_SECONDS`, `SPEECH_MAX_BYTES` | Backend recording limits: 90 seconds and 8,388,608 bytes by default. Browser capture independently uses these fixed defaults. |
+| `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL` | Separate server-side synthesis credential and selected voice; supported model is exactly `eleven_v4_turbo`. |
+| `ASSESSMENT_TTL_SECONDS`, `ASSESSMENT_MAX_SESSIONS` | 1,800 seconds of inactivity and at most 128 simultaneous RAM sessions by default. |
+| `DEMO_ACCESS_TOKEN` | Optional invitation guard. The laptop-sharing launcher generates a fresh per-run value in process memory. |
+
+`GET /api/assessment/config` exposes the question catalog and these flags. Under sharing protection, it requires the invitation header like other API routes.
+
+| Flag | Meaning |
+| --- | --- |
+| `privacy_filter_configured` | Local package and asset checks pass; no inference/accuracy certification. |
+| `assistant_available` | OpenAI key is present, mock mode is off, and local privacy filtering is configured. |
+| `speech_available` | Local speech packages and model assets are present. |
+| `tts_available` | ElevenLabs key/voice/exact supported model and WebSocket package are configured, and local privacy filtering is configured. |
+| `realtime_available` | Always `false`; no direct browser/provider Realtime connection. |
+
+These checks do not contact providers or prove credit, rate limits, model/voice access, successful local inference or browser permissions. Do not paste real credentials into diagnostics or commit `.env`.
+
 ## Minimal conversation UI
 
-The default screen has one large green Start bubble that gently changes shape. The button disappears and the assistant asks a short opening question, then waits for an affirmative typed or spoken reply before the first care question. Refusals and ambiguous replies leave the session awaiting readiness. Each turn asks one short question; the remaining missing fields are a checklist for subsequent turns. No questionnaire dashboard or structured fields appear during the conversation. A DE/EN switch changes language without clearing facts, including in section review. Language initially follows the browser or `?lang=en` / `?lang=de`.
+The default screen has one large green Start bubble that gently changes shape. The button disappears and the assistant asks a short opening question, then waits for an affirmative typed or spoken reply before the first care question. Refusals and ambiguous replies leave the session awaiting readiness. Each turn asks one short question; the remaining missing fields are a checklist for subsequent turns. No questionnaire dashboard or structured fields appear during the conversation. A DE/EN switch changes language without clearing facts, including in section review; it is temporarily disabled while requests, speech or recording are active. Language initially follows the browser or `?lang=en` / `?lang=de`.
+
+The opening is “Hello, would you mind answering a couple of questions for me?” / “Hallo, darf ich Ihnen ein paar Fragen stellen?” There is no fictional-case instruction in the welcome or spoken introduction. The backend recognizes a bounded set of clear DE/EN readiness phrases locally: for example, `Yes, please` or `Ja, gerne` starts; `Not yet` waits; an unclear answer asks “Shall we start?” Readiness does not call the LLM, collect care facts, or echo/cache the user's raw words.
+
+During the interview, the provider prompt requests short, casual turns and nominates one missing observation in `next_observation`. The backend replaces detected stacked/compound questions with one focused follow-up. This is a prompt plus recovery rule, not a guarantee that a generative provider can never phrase a compound request. Section confirmation remains an explicit user action.
 
 After speech finishes, the microphone and a simple text field appear. Browser MediaRecorder records audio in memory and submits it to the application's server after a pause or a second tap. WebM/Ogg Opus and Safari MP4 are negotiated according to browser support. The backend decodes and transcribes locally before privacy filtering. Cancel, closing the interview, and stale recording events never submit. Text answers use Send or Enter. Recognition does not need a browser language pack.
 
@@ -34,22 +66,32 @@ Typed answer / browser audio recording
     → OpenAI structured proposal
     → local output filtering and backend validation
     → temporary observations → explicit user review → PDF
+
+Assistant utterance → local OpenAI Privacy Filter again
+    → ElevenLabs v4 Turbo (server-side dialogue WebSocket)
+    → in-memory PCM + character timing → WAV assembly
+    → local output privacy verification → WAV/JSON response
+    → browser playback and letter fades
 ```
 
-There is no direct browser-to-provider Realtime/WebRTC connection or external speech-to-text request. Raw recordings reach the trusted backend, are decoded/transcribed in RAM, and are discarded after processing. They are not persisted to audio files or application logs. For synthesis, the server sends locally filtered assistant text to ElevenLabs and returns in-memory audio with alignment. Keys remain on the server. Local fallback playback selects only voices with `localService === true`. Browsers need microphone permission and a secure page context (HTTPS or localhost). Typing remains available when recording is unsupported. The optional [Cloudflare laptop tunnel](11-laptop-hosting.md) relays traffic including unfiltered audio and is a separate third-party transport boundary.
+Readiness replies are handled locally before the external-care-description path. ElevenLabs output text is verified before audio is returned to the browser; if filtering would change it, the entire generated clip is refused rather than replacing captions while leaving identifiers in the audio.
+
+In the current conversation there is no direct browser-to-provider Realtime/WebRTC connection or external speech-to-text request. Raw recordings reach the trusted backend, are decoded/transcribed in RAM, and are discarded after processing. They are not persisted to audio files or application logs. For synthesis, the server sends locally filtered assistant text to ElevenLabs and returns in-memory audio with alignment. Keys remain on the server. Local fallback playback selects only voices with `localService === true`. Browsers need microphone permission and a secure page context (HTTPS or localhost). Typing remains available when recording is unsupported. The optional [Cloudflare laptop tunnel](11-laptop-hosting.md) relays traffic including unfiltered audio and is a separate third-party transport boundary. The original `?demo=legacy` browser recognition path is separate and can use a browser vendor's remote service.
 
 ## Server speech recognition
 
-Provision speech dependencies and the multilingual local model once, from the repository root with the backend environment activated:
+Provision speech dependencies and the multilingual local model once. From the repository root in PowerShell, use the backend's Python directly (activation is optional):
 
 ```powershell
-python -m pip install -r backend/requirements-speech.txt
-python scripts/setup_speech_model.py --directory .models/faster-whisper-base
+.\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements-speech.txt
+.\backend\.venv\Scripts\python.exe scripts/setup_speech_model.py --directory .models/faster-whisper-base
 ```
 
 Copy the printed `SPEECH_MODEL_PATH` line into the untracked `.env` and set `SPEECH_DEVICE=cpu`. The base model is about 145 MB. Its `model.bin`, `config.json` and `tokenizer.json` must be present locally. No missing model or tokenizer is downloaded during a recording request. CPU inference uses int8. Restart the backend after setup. `speech_available` in the configuration endpoint reports installed assets/packages; runtime failures still return a safe error.
 
-The authenticated `POST /api/assessment/{id}/audio-turn` takes an audio body with `Content-Type`, `X-Session-Revision` and `X-Command-Id`. It validates ownership and interview phase before reading the body, limits audio to 8 MiB and 90 seconds, decodes using PyAV from memory, then calls the same privacy-gated conversation adapter as typed answers. Stale/deleted sessions and disconnected requests are rejected before external model calls. Up to four uploads and one decoder/transcriber are admitted concurrently. Retry caches contain hashes and filtered reply text, never recordings or raw transcripts. The app creates no patient audio files; synthetic QA fixtures are separate developer artifacts.
+The authenticated `POST /api/assessment/{id}/audio-turn` takes a raw audio body, not a multipart file, with `Content-Type`, `X-Session-Revision` and `X-Command-Id`. It validates ownership and the `awaiting_ready`/`interview` phase before reading the body, limits audio to 8 MiB and 90 seconds by default, decodes using PyAV from memory, then calls the same readiness/conversation adapter as typed answers. Stale/deleted sessions and disconnected requests are rejected before external model calls. Up to four uploads and one decoder/transcriber are admitted concurrently. Retry caches contain hashes and filtered/static reply text, never recordings or raw transcripts. The app creates no patient audio files; synthetic QA fixtures are separate developer artifacts.
+
+The browser finishes manually on a second microphone tap or after about 1.8 seconds of silence following detected speech when the optional audio analyser is available. A 90-second/8-MiB browser limit remains in force. Cancel/end/unmount and stale recording callbacks discard the capture rather than submitting it. Audio formats accepted by the backend are WebM, MP4, Ogg, WAV/x-WAV and MPEG, subject to successful decoding.
 
 `POST /api/assessment/{id}/language` accepts the usual revision and command ID plus `lang`. It changes only session language, preserves observations and progression, and invalidates older recording revisions. It does not translate original reported statements. New questions, replies and final PDF use the selected language.
 
@@ -61,11 +103,11 @@ Privacy Filter detects identifiers, not all sensitive health information. It can
 
 The optional dependency is pinned to the official [openai/privacy-filter](https://github.com/openai/privacy-filter) repository. Its original checkpoint is approximately 2.8 GB, with additional runtime memory requirements. Provision assets during setup, before processing any interview data.
 
-From the repository root with the backend virtual environment activated:
+From the repository root in PowerShell:
 
 ```powershell
-python -m pip install -r backend/requirements-privacy.txt
-python scripts/setup_privacy_filter.py --directory .models/privacy-filter
+.\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements-privacy.txt
+.\backend\.venv\Scripts\python.exe scripts/setup_privacy_filter.py --directory .models/privacy-filter
 ```
 
 The script downloads only `original/*` from the official `openai/privacy-filter` Hugging Face repository, plus the public tokenizer vocabulary. For a frozen checkpoint, pass `--revision <Hugging-Face-commit-SHA>`. Model files stay in ignored `.models/`. Set the printed absolute checkpoint path in the untracked `.env`:
@@ -83,7 +125,8 @@ Restart the backend. `GET /api/assessment/config` exposes `assistant_available` 
 
 ```powershell
 cd backend
-python -c "from app.privacy_guard import sanitize_for_external; print(sanitize_for_external('My name is Alice Example. I need help getting dressed.'))"
+.\.venv\Scripts\python.exe -c "from app.privacy_guard import sanitize_for_external; print(sanitize_for_external('My name is Alice Example. I need help getting dressed.'))"
+cd ..
 ```
 
 The guard explicitly loads the local checkpoint using OPF's supported Python API. It preloads the `o200k_base` tokenizer from locally available, SHA-256-verified bytes so tiktoken cannot download vocabulary during inference. The guard accepts only exact input round trips, a known output schema and valid non-overlapping detection spans; it reconstructs masking from those spans rather than trusting generated replacement text. Missing or unsupported assets disable provider calls.
@@ -92,7 +135,9 @@ Local Privacy Filter package/weights and actual inference are separate from the 
 
 ## Session/API contracts
 
-`POST /api/assessment/start` accepts `{lang: "de"|"en", consent: true}` and returns `{access_token, session}`. Keep the capability token in browser memory; never in URLs or localStorage. Every session endpoint requires `Authorization: Bearer <access_token>`.
+`POST /api/assessment/start` accepts `{lang: "de"|"en", consent: true}` and returns `{access_token, session}` in phase `awaiting_ready`. Keep this session capability token in browser memory; never in URLs or localStorage. Every individual-session endpoint requires `Authorization: Bearer <access_token>`.
+
+When `DEMO_ACCESS_TOKEN` is set, all API routes except `/api/health` additionally require `X-Demo-Access`. This invitation is distinct from the session bearer and provider keys. The UI reads the invitation from `#invite=...`, which is not part of the initial HTTP request, then supplies the header. Query-string invitations do not authorize requests. Public static HTML alone does not grant API or session access.
 
 | Endpoint under `/api/assessment` | Purpose |
 | --- | --- |
@@ -110,15 +155,50 @@ Local Privacy Filter package/weights and actual inference are separate from the 
 | `GET /{id}/report` | Download only after both sections are confirmed |
 | `DELETE /{id}` | Delete assessment and filtered conversation retry cache |
 
-Mutating commands include `revision` and `command_id`. Retries of the same command do not advance twice; reused IDs with changed data and stale revisions are rejected. The client refreshes state after conflicts instead of silently resubmitting. State is isolated per bearer-scoped session. There is no client-provided hours or level field.
+Lifecycle commands after start and text `/turn` use `{revision, command_id, ...fields}`. `/turn` also requires `text` (up to 4,000 characters); it accepts both readiness and interview phases. Audio turns supply revision and command ID in the headers described above. Retries of the same command do not advance twice; reused IDs with changed data and stale revisions are rejected. The client refreshes state after conflicts instead of silently resubmitting. State is isolated per bearer-scoped session. There is no client-provided hours or level field.
+
+### Assistant speech contract
+
+`POST /{id}/speech` accepts `{revision, text}` (up to 2,400 input characters). It does not mutate the session, take a `command_id`, or use a replay cache. Ownership and current revision are checked before/after filtering and during synthesis; cancellation drops obsolete output. Its response is:
+
+```json
+{
+  "audio_base64": "<base64-encoded WAV bytes>",
+  "media_type": "audio/wav",
+  "text": "Hi",
+  "alignment": {
+    "characters": ["H", "i"],
+    "character_start_times_seconds": [0.0, 0.08],
+    "character_end_times_seconds": [0.08, 0.16]
+  }
+}
+```
+
+The example illustrates the shape only. The backend uses `eleven_v4_turbo` on `/v1/text-to-dialogue/stream-input` with `sync_alignment=true`, `apply_text_normalization=off` and `pcm_24000`. Provider credentials go in the server-side `xi-api-key` header. Chunk-relative millisecond timing is offset by the PCM duration and converted to utterance-relative seconds. Whitespace/punctuation remain in the aligned text; missing/substituted alphanumeric content, malformed timing or failed output privacy checks reject the clip. Silence-only audio chunks can advance the clock without adding letters.
+
+The service buffers the full utterance in RAM, limits PCM to 90 seconds, provider time to 45 seconds, aligned output to 12,000 characters, and simultaneous syntheses to two. Browser playback uses decoded WAV and the AudioContext clock; the 120-ms letter fade does not run ahead during fetch or a frozen audio clock. A 60-second preparation deadline, cancellation and local/text fallback keep the UI usable. See [voice setup and troubleshooting](12-elevenlabs-voice.md).
+
+### Lifetime and errors
 
 Sessions live only in process RAM. User mutations and successful conversational replies refresh inactivity expiry; polling and cached retries do not. Expired sessions are inaccessible immediately and a periodic cleanup removes abandoned objects. Finish, page exit (best effort), and server shutdown clear temporary state. If the browser disappears without a successful finish request, expiry is the fallback. Downloaded PDFs remain on the user's device. Use a **single backend worker**; RAM sessions are not shared between workers.
 
-No patient data or PDF bytes are intentionally written to server disk, application logs or browser storage. Keep reverse-proxy/body logging and third-party analytics disabled if hosting later. The app's cleanup does not delete downloaded PDFs or establish provider-side erasure. OpenAI requests use `store: false`; provider retention is a separate configuration.
+No patient data or PDF bytes are intentionally written to server disk, application logs or browser storage. The `#invite` link is deliberately shareable access information, not patient content. Keep reverse-proxy/body logging and third-party analytics disabled if hosting later. The app's cleanup does not delete downloaded PDFs or establish provider-side erasure. OpenAI requests use `store: false`; provider retention is a separate configuration.
+
+Missing bearer credentials return 401; wrong ownership returns 404; expired sessions return 410; stale revisions or paused-phase commands return 409. Local privacy refusals use fixed safe errors with `X-Privacy-Status: blocked` or `unavailable`; invalid request responses omit submitted values. OpenAI credential/model failures and provider HTTP 429 usage-limit failures are mapped to safe 503 messages rather than echoing provider bodies. The UI distinguishes the usage-limit message. API account credits/limits are separate from ChatGPT message allowance. Speech errors trigger the documented local/text fallback; they do not confirm or advance the interview.
 
 ## Validation and remaining scope
 
-Run `cd backend; python -m pytest -q` and `cd frontend; npm run build`. The automated suite covers session isolation, readiness/review enforcement, incomplete/unknown facts, atomic corrections, retries/stale commands, expiry/deletion, confirmed-only PDF generation, pre-request privacy failures, malformed filter results and filtering of earlier state. Existing calculator threshold tests remain unchanged.
+From the repository root, run:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pytest -q backend/tests
+npm --prefix frontend test
+npm --prefix frontend run build
+```
+
+CI runs backend tests, frontend tests and the TypeScript/production build. Backend coverage includes isolation, readiness/review enforcement, focused follow-ups, incomplete/unknown facts, atomic corrections, retries/stale commands, expiry/deletion, confirmed-only PDF, privacy failures, earlier-state filtering, local ASR boundaries, invitation protection and ElevenLabs protocol/timing/cancellation. Frontend mocks cover local-only voice selection, recorder cleanup/races, media-clock caption synchronization, stale fetch/decode cancellation, preparation timeout and fallback. Existing calculator threshold tests remain unchanged.
+
+Mocked provider/audio checks do not prove live model access, billing/credits, speech quality, German/dialect accuracy or performance on a physical phone. The latest voice-change browser visual check was blocked by Firefox's renderer sandbox; do not treat earlier UI screenshots as validation of the aligned-letter implementation. Live ElevenLabs generation requires configured account credentials and a selected accessible voice. Verify microphone permission, recording, playback and caption layout on target devices separately.
 
 The new PDF includes confirmed observations, respondent source, unknowns, date, questionnaire version, purpose and unresolved follow-up. It deliberately omits a legal hours/level estimate because the questionnaire is a subset and the existing rules are unverified. Full legal rule validation, broader questionnaire coverage, special classifications and clinical/privacy review remain future work.
 
