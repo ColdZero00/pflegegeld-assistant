@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gehört – heard, and fairly assessed</title>
+<meta name="description" content="gehört is a voice assistant that helps families caring for an elderly relative prepare for the Austrian Pflegegeld assessment. It asks about what families forget, and nothing counts until they confirm it.">
+<meta name="theme-color" content="#1F2A44">
+<meta property="og:title" content="gehört – heard, and fairly assessed">
+<meta property="og:description" content="Calculators count what you remember. We help you remember what counts.">
+<meta property="og:image" content="assets/og.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'%3E%3Crect width='200' height='200' rx='46' fill='%231F2A44'/%3E%3Cg stroke='%233BA99C' stroke-width='11' stroke-linecap='round'%3E%3Cline x1='38' y1='86' x2='38' y2='114'/%3E%3Cline x1='58' y1='68' x2='58' y2='132'/%3E%3Cline x1='78' y1='52' x2='78' y2='148'/%3E%3Cline x1='98' y1='74' x2='98' y2='126'/%3E%3Cline x1='118' y1='88' x2='118' y2='112'/%3E%3C/g%3E%3Cpath d='M130 102 L146 118 L170 82' fill='none' stroke='%23E85D4A' stroke-width='12' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&display=swap">
+<style>
+:root{--navy:#1F2A44;--teal:#3BA99C;--teal-dark:#2E8A7F;--coral:#E85D4A;--paper:#FAF8F5;--white:#FFFFFF;--grey:#6B7280;--grey-dark:#4B5563;--line:#E3E1DC;--on-navy:#BFD8D5;--rail:#4A5878;--max:1120px;--radius:16px}
+*,*::before,*::after{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:80px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--paper);color:var(--navy);font-family:'DM Sans',system-ui,-apple-system,'Segoe UI',Arial,sans-serif;font-size:18px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:clip}
+img,video,svg{display:block;max-width:100%}
+a{color:inherit}
+p{margin:0}
+h1,h2,h3{margin:0;font-weight:600;letter-spacing:-0.02em;line-height:1.1}
+:focus-visible{outline:3px solid var(--teal);outline-offset:3px;border-radius:6px}
+.skip{position:absolute;left:16px;top:-48px;background:var(--navy);color:var(--paper);padding:10px 16px;border-radius:8px;text-decoration:none;z-index:10}
+.skip:focus{top:16px}
+.wrap{width:min(var(--max),100% - 48px);margin-inline:auto}
+section{padding-block:clamp(72px,10vw,128px)}
+section.tint{background:var(--white);border-block:1px solid var(--line)}
+.num{font-variant-numeric:tabular-nums}
+.eyebrow{font-size:16px;font-weight:600;color:var(--teal-dark);margin-bottom:12px}
+.h2{font-size:clamp(36px,5vw,60px);text-wrap:balance}
+.lede{font-size:clamp(20px,2.2vw,26px);font-weight:500;margin-top:16px;max-width:760px}
+.muted{color:var(--grey)}
+.small{font-size:15px;color:var(--grey-dark)}
+.lockup{display:inline-flex;align-items:baseline;gap:.22em;text-decoration:none}
+.lockup svg{width:.734em;height:.734em;flex:none}
+.lockup span{font-weight:600;letter-spacing:-0.035em;line-height:1}
+.nav{position:sticky;top:0;z-index:5;background:rgb(250 248 245 / .86);backdrop-filter:saturate(1.2) blur(10px);-webkit-backdrop-filter:saturate(1.2) blur(10px);border-bottom:1px solid transparent;transition:border-color .2s}
+.nav.scrolled{border-bottom-color:var(--line)}
+.nav .wrap{display:flex;align-items:center;justify-content:space-between;height:68px;gap:16px}
+.nav .lockup{font-size:30px}
+.nav ul{display:flex;gap:28px;list-style:none;margin:0;padding:0;align-items:center}
+.nav ul a{text-decoration:none;font-size:16px;font-weight:500;color:var(--grey-dark)}
+.nav ul a:hover{color:var(--navy)}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:40px}
+.btn{display:inline-flex;align-items:center;gap:10px;padding:14px 22px;border-radius:999px;font-size:17px;font-weight:600;text-decoration:none;border:1.5px solid var(--navy);transition:background-color .15s,color .15s,transform .15s;min-height:48px}
+.btn-primary{background:var(--navy);color:var(--paper)}
+.btn-primary:hover{background:#2A3757}
+.btn-ghost{background:transparent;color:var(--navy)}
+.btn-ghost:hover{background:var(--white)}
+.btn:active{transform:translateY(1px)}
+.btn svg{width:18px;height:18px}
+.nav .btn{padding:9px 16px;font-size:15px;min-height:40px}
+.hero{position:relative;overflow:hidden;padding-top:clamp(64px,9vw,120px)}
+.hero .wave{position:absolute;right:-180px;top:50%;transform:translateY(-50%);width:500px;opacity:.08;pointer-events:none}
+.hero .lockup{font-size:clamp(88px,14vw,184px)}
+.hero .gloss{font-size:clamp(20px,2.4vw,30px);font-weight:500;margin-top:20px}
+.tagline{font-size:clamp(30px,4.2vw,52px);line-height:1.18;letter-spacing:-0.02em;margin-top:clamp(40px,6vw,72px);text-wrap:balance}
+.tagline .a{color:var(--grey);font-weight:400}
+.tagline .b{font-weight:600}
+.claim{font-size:clamp(20px,2.4vw,30px);font-weight:500;color:var(--teal-dark);margin-top:20px}
+.story{margin-top:28px;max-width:720px;font-size:19px;color:var(--grey-dark)}
+.story b{color:var(--navy)}
+.problem-grid{display:grid;grid-template-columns:1.25fr 1fr;gap:48px;margin-top:56px;align-items:stretch}
+.stats{display:grid;gap:36px;align-content:center}
+.stat .n{font-size:clamp(56px,7vw,88px);font-weight:600;letter-spacing:-0.03em;line-height:1}
+.stat .n.alert{color:var(--coral)}
+.stat .l{font-size:20px;font-weight:600;margin-top:8px}
+.stat .s{font-size:16px;color:var(--grey);margin-top:2px}
+.sources{margin-top:48px}
+.night{background:var(--navy);color:var(--paper);border-radius:20px;padding:36px 36px 40px}
+.night h3{font-size:20px;font-weight:600;letter-spacing:0;margin-bottom:28px}
+.timeline{list-style:none;margin:0;padding:0;position:relative}
+.timeline li:not(:last-child)::after{content:"";position:absolute;left:9px;top:19px;width:2px;height:calc(100% + 22px);background:var(--rail)}
+.timeline li:has(+ .visit)::after{height:calc(100% + 36px)}
+.timeline li{position:relative;padding-left:44px}
+.timeline li + li{margin-top:22px}
+.timeline .dot{position:absolute;left:0;top:9px;width:20px;height:20px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 4px var(--navy);z-index:1}
+.timeline .visit .dot{background:var(--coral)}
+.timeline .visit{margin-top:36px}
+.timeline time{display:block;font-size:30px;font-weight:600;line-height:1.2}
+.timeline .what{display:block;font-size:18px;font-weight:600}
+.timeline .note{display:block;font-size:16px;color:var(--on-navy)}
+
+/* ---------- Demo: interactive phone ---------- */
+.demo-grid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(32px,5vw,72px);align-items:center;margin-top:48px}
+.phone{width:360px;max-width:100%;height:720px;background:var(--navy);border-radius:48px;padding:12px;box-shadow:0 24px 60px rgba(31,42,68,.22)}
+.screen{position:relative;height:100%;background:var(--paper);border-radius:38px;overflow:hidden;display:flex;flex-direction:column}
+.p-notch{position:absolute;z-index:3;top:10px;left:50%;transform:translateX(-50%);width:96px;height:26px;background:var(--navy);border-radius:14px}
+.p-status{display:flex;justify-content:space-between;padding:12px 26px 0;font-size:13px;font-weight:600}
+.p-bar{display:flex;align-items:center;gap:10px;padding:18px 18px 12px;border-bottom:1px solid #e6e3dd}
+.p-bar svg{width:34px;height:34px}
+.p-bar b{font-size:19px;font-weight:700;letter-spacing:-.01em;display:block;line-height:1.1}
+.p-bar span{font-size:12px;color:var(--grey)}
+.p-earlier{margin:10px 14px 0;padding:8px 12px;border-radius:12px;background:#eef6f4;font-size:12.5px;line-height:1.4;color:var(--teal-dark)}
+.p-chat{flex:1;overflow-y:auto;padding:12px 14px 16px;display:flex;flex-direction:column;gap:10px}
+.p-msg{max-width:84%;padding:10px 13px;border-radius:16px;font-size:14.5px;line-height:1.4;animation:pin .35s ease both}
+.p-ask{align-self:flex-start;background:#fff;border:1px solid #e3e0da;border-bottom-left-radius:6px}
+.p-say{align-self:flex-end;background:#dff1ee;border-bottom-right-radius:6px}
+.p-say .who{display:block;font-size:11px;font-weight:600;color:var(--teal-dark);margin-bottom:2px}
+.p-card{align-self:stretch;background:#fff;border:1px solid #e3e0da;border-left:5px solid #c9ced8;border-radius:14px;padding:10px 12px;animation:pin .35s ease both;transition:border-color .4s,background .4s}
+.p-card.confirmed{border-left-color:var(--teal);background:#f6fbfa}
+.p-card.flagged{border-left-color:var(--coral);background:#fff7f5}
+.p-card .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.p-card .t{font-weight:700;font-size:14.5px;line-height:1.3}
+.p-card .d{font-size:13px;color:var(--grey-dark)}
+.p-card .d.changed{color:var(--teal-dark);font-weight:600}
+.p-card .q{font-size:12.5px;color:var(--grey);font-style:italic;margin-top:4px}
+.p-chip{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:99px;white-space:nowrap;background:#eceff3;color:var(--grey-dark)}
+.confirmed .p-chip{background:#dff1ee;color:var(--teal-dark)}
+.flagged .p-chip{background:#fde6e2;color:#c2412f}
+.p-foot{display:flex;align-items:center;gap:12px;padding:12px 16px 22px;border-top:1px solid #e6e3dd;background:#fff}
+.p-mic{width:48px;height:48px;border-radius:50%;background:var(--navy);display:grid;place-items:center;flex:none;position:relative}
+.p-mic.on{background:var(--teal)}
+.p-mic.on::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid var(--teal);animation:ppulse 1.2s ease-out infinite}
+.p-wave{display:flex;gap:4px;align-items:center;height:28px}
+.p-wave i{width:4px;height:6px;border-radius:3px;background:#c9ced8;transition:height .15s}
+.p-mic.on~.p-wave i{background:var(--teal)}
+.p-hint{font-size:13px;color:var(--grey)}
+.p-sum{position:absolute;inset:0;background:var(--paper);padding:56px 18px 18px;transform:translateY(100%);transition:transform .6s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;gap:12px;overflow-y:auto;z-index:2}
+.p-sum.show{transform:none}
+.p-sum h3{font-size:20px;letter-spacing:-.01em}
+.p-est{background:var(--navy);color:#fff;border-radius:18px;padding:16px}
+.p-est .n{font-size:40px;font-weight:700;line-height:1}
+.p-est .n small{font-size:16px;font-weight:500;color:#c8cfdd}
+.p-est .r{color:#7fd3c8;font-weight:600;margin-top:4px}
+.p-est p{margin-top:6px;font-size:12.5px;color:#c8cfdd}
+.p-row{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;padding:8px 0;border-bottom:1px solid #e6e3dd}
+.p-row .h{font-weight:600;white-space:nowrap}
+.p-row.flag .h{color:#c2412f}
+.p-toast{position:absolute;left:14px;right:14px;bottom:18px;background:#fff;border:1px solid #e3e0da;border-radius:14px;padding:10px 12px;font-size:13px;line-height:1.4;box-shadow:0 8px 24px rgba(0,0,0,.12);transform:translateY(160%);transition:transform .5s ease .2s}
+.p-toast.show{transform:none}
+.p-toast b{display:block}
+.cap{border:1px solid var(--line);border-radius:var(--radius);padding:24px;background:var(--white)}
+.cap .sn{font-size:14px;color:var(--grey)}
+.cap .st{font-size:24px;font-weight:600;letter-spacing:-.01em;margin:2px 0 8px}
+.cap .so{display:inline-block;background:#e6f4f1;color:var(--teal-dark);font-weight:600;font-size:15px;padding:5px 12px;border-radius:8px}
+.cap .dots{display:flex;gap:6px;margin:18px 0}
+.cap .dots i{height:5px;flex:1;border-radius:3px;background:var(--line)}
+.cap .dots i.d{background:var(--teal)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap}
+.ctl button{min-height:44px;padding:0 16px;font:600 15px 'DM Sans',system-ui,sans-serif;border:1.5px solid var(--navy);background:transparent;color:var(--navy);border-radius:999px;cursor:pointer}
+.ctl button.primary{background:var(--navy);color:var(--paper)}
+.demo-note{margin-top:16px}
+.media{margin-top:56px;border-radius:20px;overflow:hidden;background:var(--navy);border:1px solid var(--line);aspect-ratio:16/9}
+.media video{width:100%;height:100%;object-fit:contain;background:var(--navy)}
+.media-title{margin-top:56px;font-size:22px}
+.media-title + .media{margin-top:16px}
+@keyframes pin{from{opacity:0;transform:translateY(8px)}}
+@keyframes ppulse{from{opacity:.8;transform:scale(1)}to{opacity:0;transform:scale(1.35)}}
+
+
+.teaser{margin-top:48px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center;background:var(--navy);color:var(--paper);border-radius:24px;padding:clamp(24px,4vw,48px);overflow:hidden}
+.teaser-copy h3{font-size:clamp(26px,3vw,36px);text-wrap:balance}
+.teaser-copy p{margin-top:12px;color:var(--on-navy);font-size:18px;max-width:42ch}
+.teaser .btn-primary{background:var(--paper);color:var(--navy);border-color:var(--paper)}
+.teaser .btn-primary:hover{background:#fff}
+.teaser-ui{background:var(--paper);color:var(--navy);border-radius:20px;padding:18px;display:grid;gap:10px}
+.t-msg{max-width:88%;padding:10px 13px;border-radius:16px;font-size:14.5px;line-height:1.4}
+.t-ask{justify-self:start;background:#fff;border:1px solid #e3e0da;border-bottom-left-radius:6px}
+.t-say{justify-self:end;background:#dff1ee;border-bottom-right-radius:6px}
+.t-say .who{display:block;font-size:11px;font-weight:600;color:var(--teal-dark)}
+.t-card{background:#f6fbfa;border:1px solid #e3e0da;border-left:5px solid var(--teal);border-radius:14px;padding:10px 12px}
+.t-card.flag{background:#fff7f5;border-left-color:var(--coral)}
+.t-card .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
+.t-card .t{font-weight:700;font-size:14.5px}
+.t-card .d{font-size:13px;color:var(--grey-dark)}
+.t-card .q{font-size:12.5px;color:var(--grey);font-style:italic;margin-top:2px}
+.t-card .p-chip{background:#dff1ee;color:var(--teal-dark)}
+.t-card.flag .p-chip{background:#fde6e2;color:#c2412f}
+@media (max-width:900px){.teaser{grid-template-columns:1fr}}
+/* ---------- Solution ---------- */
+.solution-grid{display:grid;grid-template-columns:1.25fr 1fr;gap:48px;margin-top:56px;align-items:start}
+.steps{display:grid;gap:28px}
+.step h3{font-size:clamp(28px,3vw,36px)}
+.step p{font-size:19px;margin-top:6px}
+.trust{font-size:21px;font-weight:500;color:var(--teal-dark);margin-top:40px}
+.decide{margin-top:28px;font-size:19px;font-weight:500}
+.decide + .small{margin-top:6px}
+.summary{background:var(--navy);color:var(--paper);border-radius:20px;padding:36px}
+.summary h3{font-size:20px;letter-spacing:0;margin-bottom:24px}
+.items{list-style:none;margin:0;padding:0;display:grid;gap:20px}
+.items li{display:grid;grid-template-columns:28px 1fr;gap:16px;align-items:start}
+.items svg{width:26px;height:26px;margin-top:2px}
+.items b{display:block;font-size:19px;font-weight:600}
+.items span{font-size:16px;color:var(--on-navy)}
+.total{border-top:1px solid var(--rail);margin-top:28px;padding-top:24px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.total .h{font-size:64px;font-weight:600;letter-spacing:-0.03em;line-height:1}
+.total .lvl{font-size:19px;font-weight:600;color:var(--teal)}
+.summary .ready{margin-top:12px;font-size:16px;color:var(--on-navy)}
+
+/* ---------- How it works ---------- */
+.chips{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:48px}
+.chip{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);padding:22px 24px}
+.chip h3{font-size:19px;letter-spacing:-0.005em;line-height:1.3}
+.chip p{font-size:16px;color:var(--grey);margin-top:6px}
+
+/* ---------- Architecture flow ---------- */
+.flow{list-style:none;margin:48px 0 0;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;counter-reset:f}
+.flow li{position:relative;background:var(--white);border:1px solid var(--line);border-radius:var(--radius);padding:20px 18px}
+.flow li.det{background:#eef6f4;border-color:#cfe6e1}
+.flow li.ai{background:#fdeeeb;border-color:#f6d3cc}
+.flow li:not(:last-child)::after{content:"";position:absolute;right:-12px;top:50%;width:10px;height:10px;border-top:2px solid var(--navy);border-right:2px solid var(--navy);transform:translateY(-50%) rotate(45deg)}
+.flow .k{font-size:13px;font-weight:600;color:var(--grey)}
+.flow h3{font-size:18px;letter-spacing:-.005em;margin-top:4px;line-height:1.25}
+.flow p{font-size:15px;color:var(--grey-dark);margin-top:6px}
+.legend{display:flex;flex-wrap:wrap;gap:18px;margin-top:18px;font-size:15px;color:var(--grey-dark)}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px}
+.legend .l1::before{background:#eef6f4;border:1px solid #cfe6e1}
+.legend .l2::before{background:#fdeeeb;border:1px solid #f6d3cc}
+.diagram{margin:40px 0 0;background:var(--white);border:1px solid var(--line);border-radius:20px;padding:clamp(16px,3vw,32px)}
+.diagram img{width:100%;height:auto}
+.diagram figcaption{margin-top:16px;font-size:15px;color:var(--grey-dark)}
+.final{position:relative;overflow:hidden}
+.final .wave{position:absolute;right:-180px;top:50%;transform:translateY(-50%);width:460px;opacity:.08;pointer-events:none}
+.final .tagline{margin-top:0}
+footer{border-top:1px solid var(--line);padding-block:40px 56px}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:24px;align-items:flex-end}
+footer .team b{display:block;font-size:16px}
+footer .team p{font-size:15px;color:var(--grey-dark)}
+footer .meta{text-align:right;font-size:15px;color:var(--grey-dark)}
+footer .meta a{color:var(--navy);font-weight:500}
+.disclaimer{width:min(var(--max),100% - 48px);margin:24px auto 0;font-size:14px;color:var(--grey)}
+@media (prefers-reduced-motion:no-preference){.js .reveal{opacity:0;transform:translateY(16px);transition:opacity .6s ease,transform .6s cubic-bezier(.2,.7,.2,1)}.js .reveal.in{opacity:1;transform:none}}
+@media (max-width:1000px){.flow{grid-template-columns:repeat(3,minmax(0,1fr))}.flow li:nth-child(3)::after{display:none}}
+@media (max-width:900px){.problem-grid,.solution-grid,.demo-grid{grid-template-columns:1fr}.demo-grid{justify-items:center}.cap{width:100%}.chips{grid-template-columns:1fr 1fr}.nav ul li:not(.nav-cta){display:none}.nav ul{gap:10px}}
+@media (max-width:1200px){.hero .wave,.final .wave{display:none}}
+@media (max-width:560px){body{font-size:17px}.chips{grid-template-columns:1fr}.flow{grid-template-columns:1fr}.flow li::after{display:none}footer .meta{text-align:left}.night,.summary{padding:28px 24px}.phone{height:660px}}
+.nav a.btn-primary,.nav a.btn-primary:hover{color:var(--paper)}
+@media (max-width:1100px){.nav .long{display:none}}
+@media (max-width:420px){.nav .lockup{font-size:26px}.nav .btn{padding:8px 12px;font-size:14px}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 200 200"><rect width="200" height="200" rx="46" fill="#1F2A44"/><g stroke="#3BA99C" stroke-width="11" stroke-linecap="round"><line x1="38" y1="86" x2="38" y2="114"/><line x1="58" y1="68" x2="58" y2="132"/><line x1="78" y1="52" x2="78" y2="148"/><line x1="98" y1="74" x2="98" y2="126"/><line x1="118" y1="88" x2="118" y2="112"/></g><path d="M130 102 L146 118 L170 82" fill="none" stroke="#E85D4A" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="wave" viewBox="0 0 800 760"><g stroke="#3BA99C" stroke-width="36" stroke-linecap="round"><line x1="40" y1="320" x2="40" y2="440"/><line x1="112" y1="250" x2="112" y2="510"/><line x1="184" y1="170" x2="184" y2="590"/><line x1="256" y1="230" x2="256" y2="530"/><line x1="328" y1="100" x2="328" y2="660"/><line x1="400" y1="40" x2="400" y2="720"/><line x1="472" y1="150" x2="472" y2="610"/><line x1="544" y1="210" x2="544" y2="550"/><line x1="616" y1="120" x2="616" y2="640"/><line x1="688" y1="260" x2="688" y2="500"/><line x1="760" y1="310" x2="760" y2="450"/></g></symbol>
+  <symbol id="check" viewBox="0 0 28 28"><circle cx="14" cy="14" r="14" fill="#3BA99C"/><path d="M8 14.5 L12.3 18.8 L20 10" fill="none" stroke="#FAF8F5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="flag" viewBox="0 0 28 28"><line x1="8" y1="4" x2="8" y2="25" stroke="#E85D4A" stroke-width="3" stroke-linecap="round"/><path d="M9.5 5 L22 9.5 L9.5 14 Z" fill="#E85D4A"/></symbol>
+  <symbol id="gh" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
+</svg>
+
+<header class="nav" id="top">
+  <div class="wrap">
+    <a class="lockup" href="#top" aria-label="gehört, back to top"><svg aria-hidden="true"><use href="#logo"/></svg><span>gehört</span></a>
+    <nav aria-label="Sections">
+      <ul>
+        <li><a href="#problem">Problem</a></li>
+        <li><a href="#demo">Demo</a></li>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#architecture">Architecture</a></li>
+        <li class="nav-cta"><a class="btn btn-ghost" href="https://github.com/ColdZero00/pflegegeld-assistant"><svg aria-hidden="true"><use href="#gh"/></svg><span><span class="long">View on </span>GitHub</span></a></li>
+        <li class="nav-cta"><a class="btn btn-primary" href="demo.html">Try it</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+  <section class="hero" aria-labelledby="hero-title">
+    <svg class="wave" viewBox="0 0 800 760" aria-hidden="true"><use href="#wave"/></svg>
+    <div class="wrap">
+      <h1 id="hero-title" class="lockup reveal"><svg aria-hidden="true"><use href="#logo"/></svg><span>gehört</span></h1>
+      <p class="gloss reveal">German for “heard” and “it’s yours”</p>
+      <p class="tagline reveal"><span class="a">Calculators count what you remember.</span><br><span class="b">We help you remember what counts.</span></p>
+      <p class="claim reveal">Every family fully heard, and fairly assessed.</p>
+      <div class="btns reveal">
+        <a class="btn btn-primary" href="demo.html">Try the live demo</a>
+        <a class="btn btn-ghost" href="https://github.com/ColdZero00/pflegegeld-assistant"><svg aria-hidden="true"><use href="#gh"/></svg>View on GitHub</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="problem" class="tint" aria-labelledby="problem-title">
+    <div class="wrap">
+      <p class="eyebrow reveal">The problem</p>
+      <h2 id="problem-title" class="h2 reveal">Nobody asked about the nights.</h2>
+      <p class="lede reveal">Pflegegeld is Austria’s monthly care allowance, based on care hours counted in one short visit.</p>
+      <p class="story reveal">Anna cares for her mother alone. On the day of the visit, her mother has a good day, and Anna forgets to mention <b>the nights and the medication</b>. The level comes out lower than it should: hundreds of euros less a month, and below level 3, no 24-hour-care subsidy.</p>
+      <div class="problem-grid">
+        <div class="stats">
+          <div class="stat reveal"><p class="n num">4 in 10</p><p class="l">cared for by family alone</p></div>
+          <div class="stat reveal"><p class="n num">~190,000</p><p class="l">applications per year</p></div>
+          <div class="stat reveal"><p class="n num alert">6,700+</p><p class="l">court cases in 2024 · ~5 months each</p><p class="s">Only the families with the energy to fight.</p></div>
+        </div>
+        <div class="night reveal" role="group" aria-labelledby="night-title">
+          <h3 id="night-title">Before the visit</h3>
+          <ol class="timeline">
+            <li><span class="dot" aria-hidden="true"></span><time class="num">01:10</time><span class="note">Mum needed help</span></li>
+            <li><span class="dot" aria-hidden="true"></span><time class="num">03:20</time><span class="note">Mum needed help</span></li>
+            <li><span class="dot" aria-hidden="true"></span><time class="num">05:00</time><span class="note">Mum needed help</span></li>
+            <li><span class="dot" aria-hidden="true"></span><time class="num">07:30</time><span class="note">Morning medication</span></li>
+            <li class="visit"><span class="dot" aria-hidden="true"></span><time class="num">10:00</time><span class="what">Assessor’s visit</span><span class="note">Nights and medication not mentioned</span></li>
+          </ol>
+        </div>
+      </div>
+      <p class="small sources reveal">Sources: AK Wien (applications per year); WIFO 2019 (care arrangements); Austrian Parliament, answer 418/AB (2024 court data).</p>
+    </div>
+  </section>
+
+  <section id="demo" aria-labelledby="demo-title">
+    <div class="wrap">
+      <p class="eyebrow reveal">Demo</p>
+      <h2 id="demo-title" class="h2 reveal">Meet gehört.</h2>
+      <p class="lede reveal">Anna prepares by talking. Hours only appear in the summary at the end, so the interview never feels like a score.</p>
+      <div class="teaser reveal">
+        <div class="teaser-copy">
+          <h3>Watch Anna prepare, step by step.</h3>
+          <p>She answers by voice, corrects herself, confirms each card, and gets a German summary for the visit.</p>
+          <div class="btns"><a class="btn btn-primary" href="demo.html">Open the interactive demo</a></div>
+        </div>
+        <div class="teaser-ui" aria-hidden="true">
+          <div class="t-msg t-ask">Does your mother need help moving around the home, also at night?</div>
+          <div class="t-msg t-say"><span class="who">Anna</span>Actually, mostly twice.</div>
+          <div class="t-card"><div class="top"><span class="t">Moving inside the home</span><span class="p-chip">confirmed ✓</span></div><div class="d">2× per night</div><div class="q">“actually, mostly twice”</div></div>
+          <div class="t-card flag"><div class="top"><span class="t">Dressing on bad days</span><span class="p-chip">⚑ for the assessor</span></div><div class="d">occasional, 2–3× per week</div></div>
+        </div>
+      </div>
+      <div id="videoBlock">
+        <h3 class="media-title reveal">The recording</h3>
+        <div class="media reveal">
+          <!-- TODO: add assets/demo.mp4 and assets/demo-poster.png. If the video can't load, this whole block hides itself. -->
+          <video id="demo-video" controls playsinline preload="metadata" poster="assets/demo-poster.png">
+            <source src="assets/demo.mp4" type="video/mp4">
+          </video>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="solution" class="tint" aria-labelledby="solution-title">
+    <div class="wrap">
+      <p class="eyebrow reveal">The solution</p>
+      <h2 id="solution-title" class="h2 reveal">gehört asks about the nights.</h2>
+      <div class="solution-grid">
+        <div>
+          <div class="steps">
+            <div class="step reveal"><h3>Talk</h3><p>asks what families forget, asks back when it’s vague</p></div>
+            <div class="step reveal"><h3>Confirm</h3><p>nothing counts until Anna says yes</p></div>
+            <div class="step reveal"><h3>Official values</h3><p>the rules calculate, never the AI</p></div>
+          </div>
+          <p class="trust reveal">Every hour tied to an official value and Anna’s own words.</p>
+          <p class="decide reveal">The assessor decides the level.<br>Anna decides what to raise, and whether to appeal.</p>
+          <p class="small reveal">Free for families, through care services</p>
+        </div>
+        <div class="summary reveal" role="group" aria-labelledby="summary-title">
+          <h3 id="summary-title">Anna’s summary</h3>
+          <ul class="items">
+            <li><svg role="img" aria-label="Confirmed"><use href="#check"/></svg><div><b>Nights</b><span class="num">2× per night · +15 h</span></div></li>
+            <li><svg role="img" aria-label="Confirmed"><use href="#check"/></svg><div><b>Medication</b><span class="num">morning and evening · +3 h</span></div></li>
+            <li><svg role="img" aria-label="Flagged"><use href="#flag"/></svg><div><b>Bad days</b><span>flagged for the assessor</span></div></li>
+          </ul>
+          <div class="total"><span class="h num">123 h</span><span class="lvl">level 3 range</span></div>
+          <p class="ready">German summary, ready for the visit</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <p class="eyebrow reveal">How it works</p>
+      <h2 id="how-title" class="h2 reveal">Built so the AI listens, and the rules count.</h2>
+      <div class="chips">
+        <article class="chip reveal"><h3>AI agent orchestration</h3><p>the AI runs the interview, our tools keep it on track</p></article>
+        <article class="chip reveal"><h3>Interview protocol</h3><p>asks what families forget</p></article>
+        <article class="chip reveal"><h3>Human in the loop</h3><p>nothing counts until confirmed</p></article>
+        <article class="chip reveal"><h3>Deterministic rules</h3><p>official values, no AI math</p></article>
+        <article class="chip reveal"><h3>Privacy by design</h3><p>consent, sensitive data removed before the AI, no storage</p></article>
+        <article class="chip reveal"><h3>Any language in, German out</h3><p>summary ready for the assessor</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="architecture" class="tint" aria-labelledby="arch-title">
+    <div class="wrap">
+      <p class="eyebrow reveal">Architecture</p>
+      <h2 id="arch-title" class="h2 reveal">Under the hood.</h2>
+      <ol class="flow reveal" aria-label="Pipeline from voice to German summary">
+        <li><p class="k">1 · Input</p><h3>Voice or text</h3><p>Anna talks in her own language</p></li>
+        <li class="det"><p class="k">2 · Privacy</p><h3>Privacy filter</h3><p>names and numbers removed before the AI</p></li>
+        <li class="ai"><p class="k">3 · AI agent</p><h3>Interview protocol</h3><p>asks, asks back, drafts a card with her words</p></li>
+        <li class="det"><p class="k">4 · Human</p><h3>Anna confirms</h3><p>yes, correct or remove, by voice</p></li>
+        <li class="det"><p class="k">5 · Rules</p><h3>Rule engine</h3><p>official values, same answers, same result</p></li>
+        <li><p class="k">6 · Output</p><h3>German summary</h3><p>PDF or email, checkable line by line</p></li>
+      </ol>
+      <div class="legend reveal"><span class="l1">Deterministic or human-controlled</span><span class="l2">The only step where a language model runs</span></div>
+      <!-- TODO: when the Excalidraw diagram is ready, save it as assets/architecture.png and remove the "hidden" attribute below. -->
+      <figure class="diagram reveal" id="archFig" hidden>
+        <img src="assets/architecture.png" alt="Hand-drawn architecture of gehört: voice input, privacy filter, AI interview agent with tools, family confirmation, deterministic rule engine, German summary" loading="lazy">
+        <figcaption>The AI runs the conversation; deterministic rules calculate the hours; nothing is counted until the family confirms it.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="final" aria-labelledby="final-title">
+    <svg class="wave" viewBox="0 0 800 760" aria-hidden="true"><use href="#wave"/></svg>
+    <div class="wrap">
+      <h2 id="final-title" class="tagline reveal"><span class="a">Calculators count what you remember.</span><br><span class="b">We help you remember what counts.</span></h2>
+      <p class="claim reveal">Every family fully heard, and fairly assessed.</p>
+      <div class="btns reveal">
+        <a class="btn btn-primary" href="demo.html">Try the live demo</a>
+        <a class="btn btn-ghost" href="https://github.com/ColdZero00/pflegegeld-assistant"><svg aria-hidden="true"><use href="#gh"/></svg>View on GitHub</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="team">
+      <b>Team: Problem 99</b>
+      <p>Vladislav Golovatenko · Muhammet İbrahim Kaya · <a href="https://www.linkedin.com/in/sergeish/">Sergei Shcheblykin</a> · Pavel Iakovets</p>
+    </div>
+    <div class="meta">
+      <p>AAU AI Hackathon 2026</p>
+      <p><a href="https://github.com/ColdZero00/pflegegeld-assistant">github.com/ColdZero00/pflegegeld-assistant</a></p>
+    </div>
+  </div>
+  <p class="disclaimer">gehört is a preparation aid, not an official assessment: the assessor and the pension insurance decide the level. Anna, Maria and the demo answers are an invented example.</p>
+</footer>
+
+<script>
+{
+document.documentElement.classList.add('js');
+const items=document.querySelectorAll('.reveal');
+if('IntersectionObserver' in window){const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{rootMargin:'0px 0px -8% 0px',threshold:0.08});items.forEach(el=>io.observe(el))}else items.forEach(el=>el.classList.add('in'));
+const nav=document.querySelector('.nav');const onScroll=()=>nav.classList.toggle('scrolled',window.scrollY>8);onScroll();window.addEventListener('scroll',onScroll,{passive:true});
+
+/* Video: hide the whole block if the file is missing */
+const v=document.getElementById('demo-video'),vb=document.getElementById('videoBlock');
+if(v){const src=v.querySelector('source');const hide=()=>{vb.hidden=true};if(src)src.addEventListener('error',hide);v.addEventListener('error',hide)}
+
+}
+</script>
+</body>
+</html>
