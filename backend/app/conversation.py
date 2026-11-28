@@ -6,7 +6,10 @@ OpenAI Privacy Filter may cross a provider boundary. No transcript is persisted.
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from hashlib import sha256
+import contextvars
+from concurrent.futures import ThreadPoolExecutor
 import json
+from functools import lru_cache
 import re
 from threading import RLock
 import time
@@ -27,6 +30,48 @@ from .subject import RELATIONS, Subject as _SubjectModel, classify as classify_s
 def sanitize_for(component: str, text: str) -> str:
     # External chat: fail-closed local OPF. Local chat: text never leaves the machine.
     return sanitize_for_external(text) if settings.is_external(component) else mask_local(text)
+
+
+# turn() already filtered the answer; propose() skips a second identical pass for it.
+_prefiltered: contextvars.ContextVar[str | None] = contextvars.ContextVar("prefiltered_answer", default=None)
+
+# Known facts are filtered in the background right after a turn, while the user
+# listens and answers, so the next turn does not wait for it. Entries hold the
+# filtered facts of live sessions only (already kept in RAM) and are bounded.
+_known_lock = RLock()
+_known_filtered: "OrderedDict[str, str]" = OrderedDict()
+_background = ThreadPoolExecutor(max_workers=1, thread_name_prefix="prepare")
+
+
+def _filter_known(text: str) -> str:
+    key = sha256(f"{settings.is_external('chat')}\n{text}".encode()).hexdigest()
+    with _known_lock:
+        if key in _known_filtered:
+            _known_filtered.move_to_end(key)
+            return _known_filtered[key]
+    filtered = sanitize_for("chat", text)
+    with _known_lock:
+        _known_filtered[key] = filtered
+        while len(_known_filtered) > 256:
+            _known_filtered.popitem(last=False)
+    return filtered
+
+
+def _known_json(snapshot: SessionSnapshot) -> str | None:
+    known = snapshot.answers.get(snapshot.question_id) if snapshot.question_id else None
+    return json.dumps(known.facts.model_dump(exclude_none=True), ensure_ascii=False) if known else None
+
+
+def _prepare_next_turn(snapshot: SessionSnapshot):
+    """Work for the next answer that does not depend on it, done while the user is talking."""
+    text = _known_json(snapshot)
+    if text and snapshot.phase == "interview" and settings.is_external("chat"):
+        def run():
+            try:
+                _filter_known(text)
+            except Exception:
+                pass  # The next turn filters again and reports any problem.
+        _background.submit(run)
 
 
 class TurnRequest(Command):
@@ -331,6 +376,81 @@ def _parse_proposal(raw: str) -> Proposal:
     return Proposal.model_validate({"action": action, "reply": reply[:2000], "facts": facts})
 
 
+def _progressed(before: SessionSnapshot, after: SessionSnapshot) -> bool:
+    """Facts were saved for the same question and a different item is now missing."""
+    return (after.revision != before.revision and after.phase == "interview"
+            and after.question_id == before.question_id and bool(after.missing_fields)
+            and (not before.missing_fields or after.missing_fields[0] != before.missing_fields[0]
+                 or before.question_id not in before.answers))
+
+
+# Phrases spoken by the browser itself (voiceCopy.ts). Listed here only so their
+# speech can be prepared and shared; a changed copy simply misses the cache.
+_BROWSER_PHRASES = {
+    "de": ("Hallo! Geht es um Sie selbst oder um jemanden, den Sie betreuen?",
+           "Um wen geht es, zum Beispiel um Ihre Mutter, Ihren Vater oder Ihren Partner?",
+           "Nehmen Sie sich einen Moment, um Ihre Angaben zu prüfen. Markieren Sie die Antworten, die wir wiederholen sollen, oder fahren Sie fort.",
+           "Ihr Bericht ist bereit."),
+    "en": ("Hello! Are we talking about you, or about someone you care for?",
+           "Who is it, for example your mother, your father or your partner?",
+           "Let's take a moment to check what we recorded. Select any answers you'd like to repeat, or continue when everything looks right.",
+           "Your report is ready."),
+}
+
+
+def prompts_for(subject: Subject | None, lang: str, after: str | None = None) -> list[str]:
+    """Fixed prompts for one person, most likely next first: following questions, then follow-ups."""
+    ids = list(assessment.QUESTIONS)
+    if after in ids:
+        ids = ids[ids.index(after) + 1:] + ids[:ids.index(after) + 1]
+    questions = [assessment.prompt_for(question_id, subject, lang) for question_id in ids]
+    order = ("help_type", "frequency", "reason", "ability", "diagnosed_dementia", "source_quote", "unknown_reason")
+    if is_self(subject):
+        follow_ups = [_FOLLOW_UPS[key][1 if lang == "en" else 0] for key in order if key in _FOLLOW_UPS]
+    else:
+        follow_ups = [assessment.phrase(*_FOLLOW_UPS_OTHER[key], subject, lang) for key in order if key in _FOLLOW_UPS_OTHER]
+    return questions + follow_ups
+
+
+@lru_cache(maxsize=2)
+def fixed_prompts(lang: str) -> frozenset[str]:
+    """Every server-generated fixed prompt in one language, for every possible person."""
+    subjects = [_SubjectModel(kind="self")] + [_SubjectModel(kind="other", relation=key) for key in RELATIONS]
+    texts = {text for subject in subjects for text in prompts_for(subject, lang)}
+    texts.update(_BROWSER_PHRASES.get(lang, ()))
+    texts.update({_ask_subject(lang), _ask_who(lang)})
+    return frozenset(texts)
+
+
+def is_fixed_prompt(text: str, lang: str) -> bool:
+    return lang in ("de", "en") and text in fixed_prompts(lang)
+
+
+def startup_phrases() -> list[tuple[str, str]]:
+    """Prepared at server start: greetings and the first questions about oneself."""
+    items = []
+    for lang in ("de", "en"):
+        items += [(_BROWSER_PHRASES[lang][0], lang), (_BROWSER_PHRASES[lang][1], lang)]
+        items += [(text, lang) for text in prompts_for(_SubjectModel(kind="self"), lang)[:2]]
+    return items
+
+
+def _prepare_speech(response: "TurnResponse"):
+    """Start the reply's speech now, and queue the next likely prompts. Never raises."""
+    session = response.session
+    try:
+        _prepare_next_turn(session)
+    except Exception:
+        pass
+    try:
+        from .synthesis_api import prefetch_reply, prewarm
+        prefetch_reply(response.reply, session.lang, session.id)
+        if session.subject and session.phase == "interview":
+            prewarm([(text, session.lang) for text in prompts_for(session.subject, session.lang, session.question_id)])
+    except Exception:
+        pass  # Speech is then prepared on request, as before.
+
+
 def _fallback_reply(snapshot: SessionSnapshot) -> str:
     """Deterministic follow-up when a provider returned facts but no reply text."""
     focused = next_observation(snapshot)
@@ -418,13 +538,14 @@ def _readiness(text: str) -> str:
 
 def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
     """Privacy guard precedes client creation and every provider request."""
-    safe_text = sanitize_for("chat", safe_text)
+    if safe_text != _prefiltered.get():
+        safe_text = sanitize_for("chat", safe_text)
     question = assessment.QUESTIONS.get(snapshot.question_id)
     # Structured form fields may have been entered before a conversational turn.
-    # Re-filter ALL patient-derived context, not just the newest utterance.
-    known = snapshot.answers.get(snapshot.question_id) if snapshot.question_id else None
-    safe_known = (sanitize_for("chat", json.dumps(known.facts.model_dump(exclude_none=True), ensure_ascii=False))
-                  if known else "{}")
+    # Re-filter ALL patient-derived context, not just the newest utterance
+    # (usually already done in the background after the previous turn).
+    known_text = _known_json(snapshot)
+    safe_known = _filter_known(known_text) if known_text else "{}"
     subject = ({"about": "the user themselves"} if is_self(snapshot.subject) else
                {"about": "another person", "phrase": describe(snapshot.subject, snapshot.lang),
                 "relation": snapshot.subject.relation or "person"})
@@ -511,6 +632,7 @@ class Conversation:
         cache.expires_at = time.monotonic() + response.session.expires_in_seconds
         while len(cache.results) > 32:
             cache.results.popitem(last=False)
+        _prepare_speech(response)
 
     def turn(self, session_id: str, token: str, req: TurnRequest) -> TurnResponse:
         snapshot = assessment.store.get(session_id, token)
@@ -549,7 +671,11 @@ class Conversation:
             if not chat_providers.configured():
                 raise assessment.AssessmentError(503, "The conversational assistant is unavailable. Please use the structured form.", "ai_unavailable")
             safe_text = sanitize_for("chat", req.text)
-            result = propose(snapshot, safe_text)
+            marker = _prefiltered.set(safe_text)
+            try:
+                result = propose(snapshot, safe_text)
+            finally:
+                _prefiltered.reset(marker)
             if assessment.store.get(session_id, token).revision != snapshot.revision:
                 raise assessment.AssessmentError(409, "The interview changed while the assistant was replying. Please review the current question.")
             question_id = snapshot.question_id
@@ -602,6 +728,10 @@ class Conversation:
                 reply = _fallback_reply(next_snapshot)
             elif result.action == "answer_question":
                 reply = result.reply
+            elif _progressed(snapshot, next_snapshot):
+                # The answer filled something in; the next missing item has a fixed
+                # question that is already prepared as speech and plays at once.
+                reply = next_observation(next_snapshot)["question"]
             else:
                 reply = _without_recap(result.reply)
             reply = _one_question(reply, next_snapshot)

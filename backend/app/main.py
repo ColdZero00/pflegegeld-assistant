@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
@@ -18,7 +19,23 @@ from .transcription import audio_turns
 from .config import settings
 from .debug_api import router as debug_router
 from .debug_log import TimingMiddleware
+from . import speech_cache
+from .conversation import startup_phrases
+from .synthesis_api import prewarm
 from .sharing import demo_access_guard
+
+
+def _warm_up_models():
+    """First answer should not pay for loading speech recognition or the privacy filter."""
+    from . import transcription
+    from .privacy_guard import filter_configured, sanitize_for_external
+    if settings.stt == "local":
+        transcription.warm_up()
+    try:
+        if filter_configured() and any(settings.is_external(part) for part in ("chat", "tts", "stt")):
+            sanitize_for_external("Guten Tag")
+    except Exception:
+        pass
 
 
 @asynccontextmanager
@@ -31,9 +48,14 @@ async def lifespan(app: FastAPI):
             await asyncio.sleep(15)
 
     expiry = asyncio.create_task(expire_sessions())
+    speech_cache.bind(asyncio.get_running_loop())
+    prewarm(startup_phrases())
+    if settings.warmup_models:
+        threading.Thread(target=_warm_up_models, name="warm-up", daemon=True).start()
     try:
         yield
     finally:
+        await speech_cache.unbind()
         expiry.cancel()
         with suppress(asyncio.CancelledError):
             await expiry
