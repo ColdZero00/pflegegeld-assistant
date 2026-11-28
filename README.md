@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/brand/gehoert-icon.svg" alt="gehört logo" width="128" height="128" /></p>
+
 # Pflegegeld Assistant
 
 AAU AI Hackathon 2026, University Challenge **"The $15-an-Hour Expert"**.

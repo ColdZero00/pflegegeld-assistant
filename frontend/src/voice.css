@@ -5,7 +5,8 @@
 .voice-app button:disabled { cursor:default; opacity:.45; }
 .voice-app button:focus-visible, .voice-app input:focus-visible, .voice-app a:focus-visible { outline:3px solid #8ab99b; outline-offset:5px; }
 .voice-welcome { min-height:100svh; width:min(620px,100%); padding:48px 24px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
-.voice-brand { color:var(--voice-muted); font-size:.8rem; letter-spacing:.12em; margin:0 0 48px; }
+.voice-brand { color:var(--voice-muted); font-size:.8rem; letter-spacing:.12em; margin:0 0 48px; display:flex; flex-direction:column; align-items:center; gap:12px; }
+.voice-logo { width:56px; height:56px; border-radius:14px; }
 .voice-start { position:relative; isolation:isolate; width:230px; height:230px; border:none; border-radius:45%; background:transparent; color:#fffef8; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:19px; padding:25px; transition:transform .2s; }
 .voice-start::before, .voice-start::after { content:""; position:absolute; z-index:-1; inset:0; border-radius:46% 54% 58% 42% / 52% 39% 61% 48%; background:#287c50; animation:voice-bubble 8s ease-in-out infinite; }
 .voice-start::before { box-shadow:0 22px 65px #287c5026; }
