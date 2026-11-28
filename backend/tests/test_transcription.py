@@ -1,6 +1,8 @@
 """Synthetic audio/privacy tests. Provider transports and ASR weights are mocked."""
 import asyncio
 import builtins
+import json
+import threading
 from io import BytesIO
 from pathlib import Path
 import sys
@@ -74,11 +76,14 @@ def test_audio_size_and_header_validation(client, monkeypatch):
 
 @pytest.mark.parametrize("answer,expected_phase", [("About me, please.", "interview"), ("Um, myself.", "interview"), ("Not yet.", "awaiting_ready")])
 @pytest.mark.parametrize("timing_enabled", [False, True])
-def test_spoken_readiness_is_local_and_recording_is_released(client, monkeypatch, answer, expected_phase, timing_enabled):
+@pytest.mark.parametrize("streaming", [False, True])
+def test_spoken_readiness_is_local_and_recording_is_released(client, monkeypatch, answer, expected_phase, timing_enabled, streaming):
     monkeypatch.setattr(settings, "debug_timing", timing_enabled)
     created = client.post("/api/assessment/start", json={"lang": "en", "consent": True}).json()
     base = f"/api/assessment/{created['session']['id']}"
     headers = {"Authorization": f"Bearer {created['access_token']}"}
+    if streaming:
+        headers["Accept"] = "application/x-ndjson"
     recordings = []
 
     def transcribe(data, lang):
@@ -90,12 +95,16 @@ def test_spoken_readiness_is_local_and_recording_is_released(client, monkeypatch
     monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Readiness must not call a provider"))
     result = send(client, base, headers, revision=0, command="readiness-audio")
     assert result.status_code == 200
-    body = result.json()
+    frames = [json.loads(line) for line in result.text.splitlines()] if streaming else None
+    body = frames[-1]["result"] if streaming else result.json()
+    if streaming:
+        assert frames[0] == {"type": "transcript", "text": answer}
     assert body["session"]["phase"] == expected_phase and body["session"]["answers"] == {}
     assert body["redacted_text"] == answer
     assert recordings == [bytearray()]
     retry = send(client, base, headers, revision=0, command="readiness-audio")
-    assert retry.status_code == 200 and retry.json() == body
+    assert retry.status_code == 200
+    assert ([json.loads(line) for line in retry.text.splitlines()][-1]["result"] if streaming else retry.json()) == body
     assert len(recordings) == 1
 
 
@@ -163,6 +172,132 @@ def test_retries_do_not_retranscribe_or_recontact_provider(client, monkeypatch):
     assert calls == ["asr", "provider"]
     assert send(client, base, headers, data=b"changed audio").status_code == 409
     assert calls == ["asr", "provider"]
+
+
+def test_streamed_transcript_arrives_before_the_model_finishes(client, monkeypatch):
+    base, headers, snapshot, token = begin(client)
+    released = threading.Event()
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text.replace("Alice", "[PERSON]"))
+
+    def propose(current, text):
+        assert text == "[PERSON] needs help."
+        assert released.wait(5), "Test must release extraction after receiving the transcript"
+        return Proposal(action="save", facts=Facts(ability="independent"))
+
+    monkeypatch.setattr(chat, "propose", propose)
+
+    async def read():
+        response = route._stream_turn(snapshot["id"], token, snapshot["revision"], "early-text", "invented-hash", "Alice needs help.")
+        iterator = response.body_iterator
+        try:
+            first = await asyncio.wait_for(anext(iterator), timeout=3)
+            assert json.loads(first) == {"type": "transcript", "text": "[PERSON] needs help."}
+            current = assessment.store.get(snapshot["id"], token)
+            assert current.revision == snapshot["revision"] and current.answers == {}
+            released.set()
+            second = json.loads(await asyncio.wait_for(anext(iterator), timeout=3))
+            assert second["type"] == "result" and second["result"]["session"]["question_id"] == "body_care"
+            assert "Alice" not in json.dumps(second)
+            assert [frame async for frame in iterator] == []
+        finally:
+            released.set()
+            await iterator.aclose()
+    asyncio.run(read())
+
+
+def test_stream_retries_replay_safe_text_without_repeating_asr_or_extraction(client, monkeypatch):
+    base, headers, _, _ = begin(client)
+    calls, held = [], []
+    def transcribe(data, *_):
+        calls.append("asr"); held.append(data)
+        return "Alice manages alone."
+    monkeypatch.setattr(route, "transcribe_audio", transcribe)
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text.replace("Alice", "[PERSON]"))
+    monkeypatch.setattr(chat, "propose", lambda *_: calls.append("model") or Proposal(action="save", facts=Facts(ability="independent")))
+    first = send(client, base, {**headers, "Accept": "application/x-ndjson"})
+    assert first.status_code == 200 and "application/x-ndjson" in first.headers["Content-Type"]
+    assert first.headers["Cache-Control"].startswith("no-store")
+    frames = [json.loads(line) for line in first.text.splitlines()]
+    assert [frame["type"] for frame in frames] == ["transcript", "result"]
+    assert frames[0]["text"] == "[PERSON] manages alone." and "Alice" not in first.text
+    assert held == [bytearray()]
+    retry = send(client, base, {**headers, "Accept": "application/x-ndjson"})
+    assert [json.loads(line) for line in retry.text.splitlines()] == frames
+    assert calls == ["asr", "model"]
+    assert send(client, base, {**headers, "Accept": "application/x-ndjson"}, data=b"different").status_code == 409
+
+
+@pytest.mark.parametrize("stage", ["privacy", "model"])
+def test_stream_failure_has_a_safe_error_and_does_not_advance(client, monkeypatch, stage):
+    base, headers, snapshot, token = begin(client)
+    monkeypatch.setattr(route, "transcribe_audio", lambda *_: "Alice needs help.")
+    def sanitize(text):
+        if stage == "privacy":
+            raise PrivacyBlocked(422, "Please answer without identifiers.")
+        return text.replace("Alice", "[PERSON]")
+    monkeypatch.setattr(chat, "sanitize_for_external", sanitize)
+    def unavailable(*_):
+        if stage == "privacy": pytest.fail("Blocked input must never reach a provider")
+        raise AssessmentError(503, "Please try again later.", "ai_unavailable")
+    monkeypatch.setattr(chat, "propose", unavailable)
+    response = send(client, base, {**headers, "Accept": "application/x-ndjson"})
+    frames = [json.loads(line) for line in response.text.splitlines()]
+    assert [frame["type"] for frame in frames] == (["error"] if stage == "privacy" else ["transcript", "error"])
+    assert frames[-1]["status"] == (422 if stage == "privacy" else 503)
+    assert "Alice" not in response.text
+    current = assessment.store.get(snapshot["id"], token)
+    assert current.revision == snapshot["revision"] and current.answers == {}
+
+
+def test_streaming_stt_failure_is_a_normal_http_error_without_transcript(client, monkeypatch):
+    base, headers, _, _ = begin(client)
+    def no_speech(*_):
+        raise AssessmentError(422, "No speech detected.", "no_speech")
+    monkeypatch.setattr(route, "transcribe_audio", no_speech)
+    response = send(client, base, {**headers, "Accept": "application/x-ndjson"})
+    assert response.status_code == 422 and response.headers["X-Error-Reason"] == "no_speech"
+    assert "application/json" in response.headers["Content-Type"]
+
+
+def test_full_asgi_pipeline_delivers_transcript_while_model_is_still_blocked(client, monkeypatch):
+    base, headers, snapshot, _ = begin(client)
+    released, finished = threading.Event(), threading.Event()
+    monkeypatch.setattr(route, "transcribe_audio", lambda *_: "A fictional answer.")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    def propose(*_):
+        assert released.wait(4), "HTTP middleware buffered the transcript until after extraction"
+        finished.set()
+        return Proposal(action="save", facts=Facts(ability="independent"))
+    monkeypatch.setattr(chat, "propose", propose)
+
+    async def invoke():
+        sent, messages = False, []
+        async def receive():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": b"invented audio", "more_body": False}
+            await asyncio.Event().wait()
+        async def output(message):
+            messages.append(message)
+            if message["type"] == "http.response.body" and b'"type":"transcript"' in message.get("body", b""):
+                assert not finished.is_set()
+                released.set()
+        path = base + "/audio-turn"
+        request_headers = {**headers, "Accept": "application/x-ndjson", "Content-Type": "audio/webm",
+                           "X-Session-Revision": str(snapshot["revision"]), "X-Command-Id": "http-stream"}
+        scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1",
+                 "method": "POST", "path": path, "raw_path": path.encode(), "root_path": "", "query_string": b"",
+                 "scheme": "http", "server": ("testserver", 80), "client": ("127.0.0.1", 123),
+                 "headers": [(key.lower().encode(), value.encode()) for key, value in request_headers.items()]}
+        try:
+            await asyncio.wait_for(app(scope, receive, output), timeout=6)
+            frames = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body").splitlines()
+            assert [json.loads(frame)["type"] for frame in frames] == ["transcript", "result"]
+            assert finished.is_set()
+        finally:
+            released.set()
+    asyncio.run(invoke())
 
 
 def test_stale_or_deleted_session_after_asr_never_calls_provider(client, monkeypatch):

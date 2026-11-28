@@ -45,3 +45,11 @@ def test_engine_analysis_selects_only_technical_columns(monkeypatch):
     assert rows[0]["model"] == "qwen3:1.7b" and rows[0]["analysis_ms"] == 35
     assert "PRIVATE" not in json.dumps(rows)
     assert not {"answer", "asked", "facts", "reply", "question_id", "session_id"} & rows[0].keys()
+    row["notes"]["stream_status"] = 503
+    assert list(engine.answer_rows([row]))[0]["status"] == 503, "engine failure counts use the streamed application status"
+
+
+def test_stream_failure_is_identified_despite_successful_http_headers(monkeypatch):
+    report, _ = modules(monkeypatch)
+    server = {"status": 200, "total_ms": 2000, "notes": {"stream_status": 503, "stream_failure": "ai_unavailable"}}
+    assert "streamed answer failed with application status 503" in report.diagnose({"outcome": "http_error"}, server)

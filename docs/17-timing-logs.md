@@ -53,6 +53,22 @@ Stages are **inclusive**: privacy_filter includes its lock wait; conversation in
 filtering/model calls. They can overlap with preparation. Do not add nested or parallel durations
 to estimate total latency. Follow span_id and parent_span_id to reconstruct the nesting.
 
+Audio replies use one streamed request: recognition finishes first, then a privacy-checked
+transcript is sent, followed by the analysis result. `transcript_sent` marks preparation of
+that early event on the server; `transcript_received` marks its arrival in the browser.
+In an audio interaction, `transcript_received_ms` is the gap after `recorded`, and
+`reply_received_ms` is now the subsequent gap until the analyzed reply. Typed interactions
+still measure reply arrival from their preceding milestone.
+
+For streamed responses, `Server-Timing` headers describe work completed before those headers;
+the complete analysis/filtering spans remain in the server's `request_end` log. Browser
+`body_ms` also includes time waiting for the server to finish analysis, minus frame parsing;
+it is not pure download time. If processing fails after headers, the HTTP status is already
+200: a terminal error event carries the actual application status. Browser telemetry records
+that status, and server notes record only `stream_status` and `stream_failure`. The timing
+report identifies this case without logging the transcript or error response content.
+Engine statistics use that application status too, so an HTTP 200 cannot hide a failed answer.
+
 ## Records and correlation
 
 The single JSONL file is logs/timing.jsonl, ignored by Git, with 5 MiB rotation and three backups.

@@ -76,11 +76,18 @@ voice mode, so listening can resume normally after the assistant speaks.
 
 ## Content-free diagnostics
 
-Spoken answers reserve their own chat bubble immediately after recording, before a waiting
-phrase or reply can appear. The returned display transcript updates that bubble in place.
+Recording upload and transcription are silent: a small status near the input says that speech
+is being converted to text. There is no placeholder user quote or assistant waiting phrase.
+With `Accept: application/x-ndjson`, the audio request sends a `transcript` event containing
+safe `text`, then a `result` event containing the usual turn response (or an `error` event
+containing a safe status/reason). Existing JSON clients still receive the complete turn response.
+Only after the transcript arrives does the user's chat bubble appear and the 2.5-second filler
+timer start. A quick answer cancels the timer; a slower extraction may speak a filler before
+the real reply. There is no second upload or separate transcription request.
 The opening returns short, safe phrases such as "Um, myself" locally; descriptions containing
 names or other free-form details use a non-identifying subject summary. Empty protected
-display text and recognition failures leave explicit feedback instead of hiding the answer.
+display text uses a received-answer acknowledgment. Recognition failures ask for another
+answer without inventing a user quote; later analysis failures keep the recognized text visible.
 These messages exist in the active UI session only and work with timing logging disabled.
 
 Conversation-content logging has been removed. Questions, answers, transcripts, facts and replies

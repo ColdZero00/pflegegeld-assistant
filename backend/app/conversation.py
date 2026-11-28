@@ -13,7 +13,7 @@ from functools import lru_cache
 import re
 from threading import RLock
 import time
-from typing import Literal
+from typing import Callable, Literal
 
 import httpx
 from pydantic import Field, ValidationError
@@ -870,12 +870,13 @@ class Conversation:
             cache.results.popitem(last=False)
         _prepare_speech(response)
 
-    def turn(self, session_id: str, token: str, req: TurnRequest, *, spoken: bool = False) -> TurnResponse:
+    def turn(self, session_id: str, token: str, req: TurnRequest, *, spoken: bool = False,
+             on_transcript: Callable[[str], None] | None = None) -> TurnResponse:
         """Process an answer in RAM; chat display does not depend on diagnostic logging."""
         marker = _engine.set("")
         try:
             with debug_log.step("conversation_turn"):
-                return self._turn(session_id, token, req)
+                return self._turn(session_id, token, req, on_transcript=on_transcript)
         finally:
             debug_log.note(engine=_engine.get() or "local_rules")
             _engine.reset(marker)
@@ -901,7 +902,7 @@ class Conversation:
         current = assessment.store.touch(session_id, token, expected_revision=after.revision)
         return TurnResponse(session=current, reply=reply, redacted_text="", privacy_redacted=False)
 
-    def _turn(self, session_id: str, token: str, req: TurnRequest) -> TurnResponse:
+    def _turn(self, session_id: str, token: str, req: TurnRequest, *, on_transcript=None) -> TurnResponse:
         snapshot = assessment.store.get(session_id, token)
         with self._lock:
             self.cleanup()
@@ -919,6 +920,8 @@ class Conversation:
                 previous_hash, previous = cache.results[req.command_id]
                 if fingerprint != previous_hash:
                     raise assessment.AssessmentError(409, "Command identifier has already been used with different data")
+                if on_transcript:
+                    on_transcript(previous["redacted_text"])
                 return TurnResponse(session=snapshot, **previous)
             if snapshot.phase not in {"awaiting_ready", "interview"}:
                 raise assessment.AssessmentError(409, "The interview is paused for your review. Use the confirmation button.")
@@ -929,6 +932,8 @@ class Conversation:
                 # entirely locally. Only safe phrases or a non-identifying summary
                 # are returned for the user's in-memory chat, never persisted.
                 display_text = answer_for_display(req.text, snapshot.lang)
+                if on_transcript:
+                    on_transcript(display_text)
                 if snapshot.phase == "awaiting_ready":
                     snapshot, reply = self._opening(session_id, token, req, snapshot)
                 else:
@@ -944,6 +949,13 @@ class Conversation:
             # on this machine, so the local mask is enough; the external filter runs only if the
             # big model is needed.
             local_text = mask_local(req.text)
+            display_text = None
+            if on_transcript:
+                # Publish the same privacy-checked text used for extraction, before
+                # running even the small local model. Reuse it instead of filtering twice.
+                with debug_log.step("chat_input_privacy"):
+                    display_text = local_text if not settings.is_external("chat") else sanitize_for("chat", req.text)
+                on_transcript(display_text)
             previous_answer = snapshot.answers.get(snapshot.question_id)
             with debug_log.step("implication"):
                 implied = implications.confirmed(snapshot, local_text)
@@ -959,12 +971,13 @@ class Conversation:
 
             if fast:
                 with debug_log.step("chat_input_privacy"):
-                    safe_text = local_text if not settings.is_external("chat") else sanitize_for("chat", req.text)
+                    safe_text = display_text if display_text is not None else (
+                        local_text if not settings.is_external("chat") else sanitize_for("chat", req.text))
                 result = Proposal(action=fast.action, bridge=fast.bridge, facts=fast.facts)
                 _engine.set(fast.engine)
             else:
                 with debug_log.step("chat_input_privacy"):
-                    safe_text = sanitize_for("chat", req.text)
+                    safe_text = display_text if display_text is not None else sanitize_for("chat", req.text)
                 _engine.set("large_model")
                 marker = _prefiltered.set(safe_text)
                 try:

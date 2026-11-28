@@ -1,5 +1,12 @@
 # 18 — Faster replies and the waiting indicator
 
+For spoken answers, the waiting phrase starts only after speech recognition and display
+privacy checks finish. The browser first shows the recognized answer, then starts the
+2.5-second filler timer while answer analysis continues. Recognition itself stays silent.
+The early transcript and final reply share one streamed request, avoiding a second upload
+or request round trip. See [conversation style](19-conversation-style.md) and
+[timing measurements](17-timing-logs.md).
+
 What happens between the end of an answer and the assistant speaking, and what was done to shorten it.
 Measure before and after with [the timing log](17-timing-logs.md) (`scripts/timing_report.py`).
 

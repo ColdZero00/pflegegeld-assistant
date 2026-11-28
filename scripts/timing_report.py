@@ -66,6 +66,9 @@ def diagnose(event, server):
     if server is None:
         return "No matching completion. Connection loss, an in-flight request, restart, disabled logging or rotation are possible."
     summary = f"server status {server['status']} after {fmt(server['total_ms'])}"
+    stream_status = server.get("notes", {}).get("stream_status")
+    if isinstance(stream_status, int) and stream_status >= 400:
+        return summary + f"; the streamed answer failed with application status {stream_status}."
     if server["status"] == 499:
         return summary + "; cancellation/disconnection was observed. Its physical cause is unknown."
     if event.get("outcome") in {"network_error", "body_failed", "parse_failed"} and server["status"] < 400:
@@ -98,6 +101,8 @@ def report(entries, failure_limit=15):
             print(stats_row(label, values))
         print("  headers_residual_ms mixes network/proxy/browser delay until headers; it is not pure network time.")
         print("  body_ms excludes JSON parsing; resource_* are browser transport observations when available.\n")
+        print("  Audio streaming: transcript_received_ms ends at recognized text; reply_received_ms then measures answer processing.")
+        print("  Its body_ms includes server processing after headers; use backend spans to separate it from transport.\n")
     if outcomes:
         print("EXCHANGE OUTCOMES")
         for (name, outcome), count in sorted(outcomes.items()):

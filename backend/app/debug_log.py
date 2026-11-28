@@ -37,11 +37,11 @@ _NUMBERS = frozenset("""audio_bytes audio_seconds speech_audio_seconds speech_ch
  elevenlabs_last_audio_ms elevenlabs_chunks chat_attempts attempt prompt_tokens completion_tokens
  openai_prompt_tokens openai_completion_tokens ollama_load_ms ollama_prompt_ms ollama_eval_ms
  ollama_total_ms ollama_prompt_tokens ollama_completion_tokens queued_ms input_characters
- output_characters response_bytes answer_bank_score""".split())
+ output_characters response_bytes answer_bank_score stream_status""".split())
 _CODES = frozenset("""profile chat_provider chat_model stt_provider stt_device tts_provider tts_model
  engine fast_model fast_model_failed usage_model usage_provider
  privacy_device speech_cache cache_layer prepared_work_id chat_failure fsm_event
- bridge_dropped purpose""".split())
+ bridge_dropped purpose stream_failure""".split())
 
 
 def enabled():

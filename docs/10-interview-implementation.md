@@ -168,7 +168,7 @@ When `DEMO_ACCESS_TOKEN` is set, all API routes except `/api/health` additionall
 | `POST /{id}/answer` | Merge validated observations into the active question |
 | `POST /{id}/unknown` | Record an unavailable answer with reason/source |
 | `POST /{id}/turn` | Privacy-gated conversational clarification; no raw audio |
-| `POST /{id}/audio-turn` | In-memory local transcription, then readiness or privacy-gated conversation |
+| `POST /{id}/audio-turn` | In-memory transcription, then privacy-gated conversation; optional NDJSON sends the safe transcript before analysis ([details](19-conversation-style.md)) |
 | `POST /{id}/speech` | Locally filtered ElevenLabs assistant speech and character timestamps |
 | `POST /{id}/language` | Switch DE/EN without clearing facts |
 | `POST /{id}/confirm-section` | Apply validated corrections atomically and confirm the reviewed section |

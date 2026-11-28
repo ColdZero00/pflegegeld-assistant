@@ -32,6 +32,7 @@ export default function AssessmentApp({ developer = false, onSession }: {
   const [session, setSession] = useState<AssessmentSession | null>(null);
   const [started, setStarted] = useState(false), [busy, setBusy] = useState(false), [reading, setReading] = useState(false);
   const [text, setText] = useState("");
+  const [transcribing, setTranscribing] = useState(false);
   const [error, setError] = useState(""), [speechMode, setSpeechMode] = useState<SpeechMode | null>(null);
   const [speechIssue, setSpeechIssue] = useState<SpeechIssue | null>(null);
   const [devDetail, setDevDetail] = useState("");
@@ -126,7 +127,7 @@ export default function AssessmentApp({ developer = false, onSession }: {
     operation.current++; cancelNarration(); upload.current?.abort(); upload.current = null;
     access.current = null; canonical.current = null; pending.current = false;
     carded.current = new Set(); setItems([]); setDecisions({});
-    setSession(null); setStarted(false); setBusy(false); setText(""); setError("");
+    setSession(null); setStarted(false); setBusy(false); setTranscribing(false); setText(""); setError("");
   }, [cancelNarration]);
   const handleError = useCallback(async (cause: unknown) => {
     const kind = classifyFailure(cause);
@@ -325,25 +326,31 @@ export default function AssessmentApp({ developer = false, onSession }: {
     const timing = currentInteraction() ?? new Interaction("audio_answer");
     timing.mark("recorded");
     logEvent({ type: "speech", name: "recording", interaction_id: timing.id, counts: { audio_bytes: audio.size } });
-    // Reserve the user's chronological position before a slow request can play a filler.
-    const answerId = push({ kind: "say", text: t.transcribingAnswer, pending: true });
-    startFiller();
+    // Recognition is a silent stage. Only actual, safe transcript text becomes a chat message.
+    setTranscribing(true);
+    let answerId: number | null = null;
+    const showTranscript = (message: string) => {
+      if (access.current?.id !== current.id || operation.current !== work || answerId !== null) return;
+      answerId = push({ kind: "say", text: message || t.answerReceived });
+      setTranscribing(false); timing.mark("transcript_received");
+      startFiller();
+    };
     try {
-      const result: ConversationTurn = await sendAudioTurn(current, recordedAt.revision, audio, controller.signal);
+      const result: ConversationTurn = await sendAudioTurn(current, recordedAt.revision, audio, controller.signal, showTranscript);
       if (access.current?.id !== current.id || operation.current !== work) return;
       timing.mark("reply_received");
-      // The person's words as the server understood them (filtered transcript).
-      completeAnswer(answerId, result.redacted_text || t.answerReceived);
+      if (answerId === null) showTranscript(result.redacted_text);
+      else completeAnswer(answerId, result.redacted_text || t.answerReceived);
       accept(result.session);
       await afterTurn(result.session, result.reply);
     } catch (cause) {
       if (access.current?.id === current.id && operation.current === work && !controller.signal.aborted) {
-        completeAnswer(answerId, t.answerNotProcessed, true);
+        setTranscribing(false);
         await handleError(cause);
       }
     } finally {
       if (upload.current === controller) upload.current = null;
-      if (operation.current === work) { pending.current = false; setBusy(false); }
+      if (operation.current === work) { pending.current = false; setBusy(false); setTranscribing(false); }
     }
   }
   /** Section end: confirm the section, or talk the cards marked ✎ through again. */
@@ -469,7 +476,7 @@ export default function AssessmentApp({ developer = false, onSession }: {
         <button type="button" data-timing-action="dont_know" disabled={busy} onClick={() => void skip("dont_know")}>{t.dontKnow}</button>
       </div>}
     </div>
-    <ChatLog items={items} session={session} lang={lang} decisions={decisions} typing={busy && !reading && answeringPhase}
+    <ChatLog items={items} session={session} lang={lang} decisions={decisions} typing={busy && !reading && answeringPhase && !transcribing}
       speakingId={speakingId} locked={session?.phase === "completed"}
       onDecide={(questionId, decision) => setDecisions((all) => {
         const copy = { ...all }; if (decision) copy[questionId] = decision; else delete copy[questionId]; return copy;
@@ -503,6 +510,7 @@ export default function AssessmentApp({ developer = false, onSession }: {
         <button type="submit" className="g-send" data-timing-action="text_answer" disabled={!canAnswer || !text.trim()} aria-label={t.send}>↑</button>
         {recorder.available && serverSpeech && <button type="button" className="g-input-switch" onClick={() => chooseInput("voice")} aria-label={t.useVoice} title={t.useVoice}><MicGlyph /></button>}
       </form>}
+      {transcribing && <p className="g-small" role="status">{t.transcribingAnswer}</p>}
       {recorder.error && recorder.error !== "permission" && <p className="g-error" role="alert">{recorder.error === "too_large" ? t.recordingTooLarge : recorder.error === "empty" ? t.recordingEmpty : t.recordingFailed}</p>}
       {!recorder.available && inputMode === "voice" && <p className="g-small">{recorder.availabilityReason === "secure" ? t.recordingSecure : t.recordingUnsupported}</p>}
     </footer>}

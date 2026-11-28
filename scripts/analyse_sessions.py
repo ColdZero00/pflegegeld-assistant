@@ -26,7 +26,7 @@ def answer_rows(entries):
         for step in event.get("steps", []):
             steps[step["name"]] += step["ms"]
         yield {"ts": event.get("ts"), "request_id": event.get("request_id"), "engine": engine, "model": model,
-               "status": event.get("status"), "request_ms": event["total_ms"],
+               "status": notes.get("stream_status", event.get("status")), "request_ms": event["total_ms"],
                "analysis_ms": steps.get("conversation_turn", steps.get("conversation", event["total_ms"])),
                "rules_ms": steps.get("fast_rules", 0), "fast_model_ms": steps.get("fast_model", 0),
                "answer_bank_ms": steps.get("answer_bank", 0),

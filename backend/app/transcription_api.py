@@ -1,9 +1,13 @@
 """Recordings reach the trusted backend; only filtered transcripts leave it."""
+import asyncio
+from contextlib import suppress
 from functools import partial
+import json
 from threading import BoundedSemaphore
 from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
+from starlette.responses import StreamingResponse
 
 from . import assessment, debug_log
 from .assessment_api import NO_STORE, Token, error_headers
@@ -17,12 +21,78 @@ router = APIRouter(prefix="/api/assessment", tags=["speech"])
 _uploads = BoundedSemaphore(4)
 
 
+def _event(kind: str, **data) -> bytes:
+    return (json.dumps({"type": kind, **data}, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def _cached_stream(result):
+    async def events():
+        yield _event("transcript", text=result.redacted_text)
+        yield _event("result", result=result.model_dump())
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={**NO_STORE, "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})
+
+
+def _stream_turn(session_id, token, revision, command_id, fingerprint, text):
+    """Only safe display text is streamed. Audio and source text remain in RAM."""
+    async def events(source_text):
+        loop = asyncio.get_running_loop()
+        updates = asyncio.Queue(maxsize=2)  # one transcript, then one result/error
+        stopped = False
+
+        def transcript_ready(display_text):
+            if not stopped:
+                loop.call_soon_threadsafe(updates.put_nowait, (False, _event("transcript", text=display_text)))
+
+        async def process():
+            nonlocal source_text
+            try:
+                with debug_log.step("conversation"):
+                    result = await run_in_threadpool(partial(conversation.turn, spoken=True, on_transcript=transcript_ready),
+                        session_id, token, TurnRequest(revision=revision, command_id=command_id, text=source_text))
+                audio_turns.remember(session_id, command_id, revision, fingerprint, result)
+                await updates.put((True, _event("result", result=result.model_dump())))
+            except PrivacyBlocked as error:
+                status = error.status_code
+                debug_log.note(stream_status=status, stream_failure="privacy")
+                await updates.put((True, _event("error", status=status, detail=error.detail,
+                    privacy_status="blocked" if status == 422 else "unavailable")))
+            except assessment.AssessmentError as error:
+                debug_log.note(stream_status=error.status_code, stream_failure=error.reason or "assessment")
+                await updates.put((True, _event("error", status=error.status_code, detail=error.detail, reason=error.reason)))
+            except Exception:
+                debug_log.note(stream_status=500, stream_failure="unexpected")
+                await updates.put((True, _event("error", status=500, detail="The answer could not be processed. Please try again.", reason="assistant_failed")))
+            finally:
+                source_text = None
+
+        worker = asyncio.create_task(process())
+        try:
+            while True:
+                terminal, frame = await updates.get()
+                if not terminal:
+                    debug_log.mark("transcript_sent")
+                yield frame
+                if terminal:
+                    break
+        finally:
+            stopped = True
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
+            source_text = None
+
+    return StreamingResponse(events(text), media_type="application/x-ndjson",
+                             headers={**NO_STORE, "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})
+
+
 @router.post("/{session_id}/audio-turn", response_model=TurnResponse)
 async def audio_turn(session_id: str, request: Request, token: Token, response: Response):
     response.headers.update(NO_STORE)
     data = None
     transcript = None
     upload_slot = False
+    streaming = "application/x-ndjson" in request.headers.get("Accept", "")
     try:
         # Authenticate and check canonical phase before reading the recording.
         snapshot = assessment.store.get(session_id, token)
@@ -64,7 +134,7 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
         cached = audio_turns.cached(session_id, command_id, fingerprint, assessment.store.get(session_id, token))
         if cached is not None:
             debug_log.mark("response_ready")
-            return cached
+            return _cached_stream(cached) if streaming else cached
         current = assessment.store.get(session_id, token)
         if current.phase not in {"awaiting_ready", "interview"} or current.revision != revision:
             raise assessment.AssessmentError(409, "The interview changed while the recording was uploaded. Please answer the current question.")
@@ -78,6 +148,8 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
         current = assessment.store.get(session_id, token)
         if current.phase not in {"awaiting_ready", "interview"} or current.revision != revision:
             raise assessment.AssessmentError(409, "The interview changed while recording was processed. Please answer the current question.")
+        if streaming:
+            return _stream_turn(session_id, token, revision, command_id, fingerprint, transcript)
         # The shared adapter applies OPF to the new text AND prior facts before
         # constructing any external client. Never return the raw transcription.
         with debug_log.step("conversation"):

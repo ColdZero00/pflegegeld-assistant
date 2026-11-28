@@ -59,7 +59,10 @@ function harness({ holdFiller = false } = {}) {
     async getAssessmentConfig() { return { assistant_available: true, speech_available: true, tts_available: true }; },
     async startAssessment() { return { session, access_token: 'invented-token' }; },
     async deleteAssessment() {},
-    sendAudioTurn() { const job = deferred(); requests.push(job); return job.promise; },
+    sendAudioTurn(access, revision, audio, signal, onTranscript) {
+      const job = deferred(); job.transcribe = (text = 'Um, myself.') => onTranscript(text);
+      requests.push(job); return job.promise;
+    },
     sendConversationTurn() { const job = deferred(); requests.push(job); return job.promise; },
     confirmAssessmentSection() { const job = deferred(); requests.push(job); return job.promise; },
   };
@@ -132,6 +135,8 @@ function harness({ holdFiller = false } = {}) {
     assert.ok(button, 'button exists: ' + className); button.props.onClick();
   }
   return { requests, speeches, session, api, flush, nodes: () => nodes(tree), click,
+    get fillerScheduled() { return [...timers.values()].some(timer => timer.ms === 2500); },
+    get assistantTyping() { return nodes(tree).find(node => node.type === ChatLog)?.props.typing; },
     get recordingStarts() { return recordingStarts; }, get manualStops() { return manualStops; },
     get storedInput() { return storedInput; },
     holdReplies() { holdReplies = true; },
@@ -157,8 +162,14 @@ function harness({ holdFiller = false } = {}) {
 
 (async () => {
   const slow = harness({ holdFiller: true }); await slow.start(); await slow.record();
+  assert.equal(slow.items.filter(item => item.kind === 'say').length, 0, 'no placeholder quote during STT');
+  assert.equal(slow.fillerScheduled, false, 'no filler timer while STT is pending');
+  assert.equal(slow.assistantTyping, false, 'assistant is not shown as thinking before the transcript');
+  assert.ok(slow.nodes().some(node => node.props.role === 'status' && node.props.children === t.transcribingAnswer));
+  slow.requests[0].transcribe(); await slow.flush();
   const pending = slow.items.find(item => item.kind === 'say');
-  assert.ok(pending?.pending, 'user message exists as soon as recording ends');
+  assert.equal(pending.text, 'Um, myself.', 'actual recognized words appear before analysis finishes');
+  assert.equal(slow.fillerScheduled, true, 'filler timer starts only after the transcript arrives');
   await slow.playFiller();
   const fillerIndex = slow.items.findIndex(item => t.fillers.includes(item.text));
   assert.ok(slow.items.indexOf(pending) < fillerIndex, 'user position precedes filler');
@@ -184,29 +195,35 @@ function harness({ holdFiller = false } = {}) {
   assert.ok(html.indexOf('Um, myself.') < html.indexOf(t.fillers[0]));
   assert.ok(html.indexOf('Um, myself.') < html.indexOf('How do you get dressed?'));
 
-  const fast = harness(); await fast.start(); await fast.record();
+  const fast = harness(); await fast.start(); await fast.record(); fast.requests[0].transcribe();
   fast.requests[0].resolve(fast.response()); await fast.flush();
   assert.equal(fast.items.filter(item => item.kind === 'say').length, 1);
   assert.ok(fast.items.findIndex(item => item.text === 'Um, myself.') < fast.items.findIndex(item => item.text === 'How do you get dressed?'));
 
-  const omitted = harness(); await omitted.start(); await omitted.record();
+  const omitted = harness(); await omitted.start(); await omitted.record(); omitted.requests[0].transcribe('');
   omitted.requests[0].resolve(omitted.response('')); await omitted.flush();
   assert.equal(omitted.items.find(item => item.kind === 'say').text, t.answerReceived, 'no silent disappearance for a protected opening');
 
-  const failed = harness(); await failed.start(); await failed.record(); await failed.playFiller();
+  const failed = harness(); await failed.start(); await failed.record(); failed.requests[0].transcribe('I need some help.'); await failed.flush(); await failed.playFiller();
   failed.requests[0].reject(new failed.api.NetworkFailure()); await failed.flush();
   const message = failed.items.find(item => item.kind === 'say');
-  assert.equal(message.pending, false); assert.equal(message.failed, true);
-  assert.equal(message.text, t.answerNotProcessed);
+  assert.equal(message.text, 'I need some help.', 'an analysis failure keeps the recognized answer visible');
+  assert.equal(message.failed, undefined);
 
-  const closed = harness({ holdFiller: true }); await closed.start(); await closed.record(); await closed.playFiller();
+  const noTranscript = harness(); await noTranscript.start(); await noTranscript.record();
+  noTranscript.requests[0].reject(new noTranscript.api.NetworkFailure()); await noTranscript.flush();
+  assert.equal(noTranscript.items.filter(item => item.kind === 'say').length, 0, 'STT failure does not invent a user quote');
+  assert.equal(noTranscript.speeches.some(entry => t.fillers.includes(entry.text)), false, 'STT failure has no filler');
+
+  const closed = harness({ holdFiller: true }); await closed.start(); await closed.record(); closed.requests[0].transcribe(); await closed.flush(); await closed.playFiller();
   closed.requests[0].resolve(closed.response()); await closed.flush();
   closed.click('g-reset'); await closed.flush(); await closed.finishFiller();
   assert.equal(closed.items.length, 0, 'finishing while a filler plays cannot bring old messages back');
 
   const late = harness(); await late.start(); await late.record();
-  late.click('g-reset'); await late.flush(); late.requests[0].resolve(late.response()); await late.flush();
+  late.click('g-reset'); await late.flush(); late.requests[0].transcribe(); late.requests[0].resolve(late.response()); await late.flush();
   assert.equal(late.items.length, 0, 'late responses cannot restore a finished conversation');
+  assert.equal(late.fillerScheduled, false, 'late transcripts cannot start fillers after reset');
 
   const typed = harness(); await typed.start(); typed.click('g-input-switch'); await typed.flush();
   typed.nodes().find(node => node.type === 'input').props.onChange({ target: { value: 'I get dressed on my own.' } });

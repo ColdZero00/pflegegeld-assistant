@@ -77,6 +77,26 @@ def test_audio_turn_logs_each_step_without_content(logged, monkeypatch):
         assert secret not in text
 
 
+def test_stream_failure_is_logged_without_recording_discussion_content(logged, monkeypatch):
+    client, entries, path = logged
+    base, headers, snapshot, created = begin(client)
+    monkeypatch.setattr(route, "transcribe_audio", lambda *_: "Alice's PRIVATE spoken answer")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda _: "A safe answer.")
+    def unavailable(*_):
+        raise assessment.AssessmentError(503, "Please try again later.", "ai_unavailable")
+    monkeypatch.setattr(chat, "propose", unavailable)
+    response = client.post(base + "/audio-turn", content=b"invented recording", headers={
+        **headers, "Accept": "application/x-ndjson", "Content-Type": "audio/webm",
+        "X-Session-Revision": str(snapshot["revision"]), "X-Command-Id": "streamed"})
+    assert response.status_code == 200
+    end = [entry for entry in entries() if entry.get("event") == "request_end"][-1]
+    assert end["notes"]["stream_status"] == 503 and end["notes"]["stream_failure"] == "ai_unavailable"
+    assert "transcript_sent" in end["marks"]
+    text = path.read_text(encoding="utf-8")
+    for value in ("Alice", "PRIVATE", "A safe answer.", "invented recording", created["access_token"]):
+        assert value not in text
+
+
 def test_failed_step_is_named_with_reason(logged, monkeypatch):
     client, entries, _ = logged
     base, headers, snapshot, _ = begin(client)
