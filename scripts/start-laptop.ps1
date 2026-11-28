@@ -1,8 +1,11 @@
 # Build, host on loopback, and share a temporary HTTPS invitation. Ctrl+C stops both processes.
 param(
     [ValidateRange(1024, 65535)][int]$Port = 8000,
-    [ValidateSet('auto', 'http2', 'quic')][string]$Protocol = 'http2'
+    [ValidateSet('auto', 'http2', 'quic')][string]$Protocol = 'http2',
+    # Overrides AI_PROFILE from .env for this run: local | hybrid | api (docs/13-ai-profiles.md).
+    [ValidateSet('local', 'hybrid', 'api')][string]$AiProfile = ''
 )
+if ($AiProfile) { $env:AI_PROFILE = $AiProfile; Write-Host "AI profile: $AiProfile" }
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot

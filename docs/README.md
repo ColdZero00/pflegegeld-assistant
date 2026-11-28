@@ -29,3 +29,5 @@ For development, see the [backend](../backend/README.md), [frontend](../frontend
 | `team/` | Original documents from teammates |
 | `pitch/` | Pitch outline, facts with sources, demo script |
 | `html/` | HTML copies of early research/plans; current setup guides are Markdown 10–12 above |
+| `13-ai-profiles.md` | **AI profiles** api / hybrid / local, Windows setup script, team testing rules |
+| `14-rules-and-levels.md` | **Rules, 8 questions, bands and the demo case** |

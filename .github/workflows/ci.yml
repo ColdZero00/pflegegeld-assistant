@@ -22,3 +22,18 @@ jobs:
         working-directory: frontend
       - run: npm test
         working-directory: frontend
+  windows-scripts:
+    # Parses every PowerShell script so syntax errors show up before a teammate runs them.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($file in Get-ChildItem scripts -Filter *.ps1) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $failed = $true; $errors | ForEach-Object { Write-Host "$($file.Name): $($_.Message) (line $($_.Extent.StartLineNumber))" } }
+            else { Write-Host "$($file.Name): OK" }
+          }
+          if ($failed) { exit 1 }

@@ -8,17 +8,21 @@ A voice assistant that helps families **prepare for the Pflegegeld assessment vi
 
 ## How it works
 
-1. Tap the single **Start a conversation** button. The assistant asks whether you are ready, waits for your reply, then speaks one question at a time. Letters fade in with the spoken audio. The interview covers **two sections with three representative questions each**, in German or English.
+1. Tap the single **Start a conversation** button. The assistant asks whether you are ready, waits for your reply, then speaks one question at a time. Letters fade in with the spoken audio. The interview covers **8 questions in two sections** (personal care, everyday support), in German or English.
 2. Tap the microphone to answer; the recording is sent to your server when it finishes and transcribed there locally. Or type an answer and press Send. The assistant clarifies incomplete answers; the backend distinguishes independence, partial assistance, dependence and unknown information.
 3. At each section boundary, a compact review lists the questions and recorded observations. Press **Continue** to confirm, or mark incorrect answers and press **Repeat these steps** to re-answer only those questions.
-4. After both sections are confirmed, the user can download a factual preparation PDF and delete the temporary session. This subset does not calculate a legal care level.
-5. Conversation uses OpenAI after the **local OpenAI Privacy Filter**. Speech recognition runs locally on your server; ElevenLabs v4 Turbo speaks locally filtered assistant text with character timestamps. A local voice/text fallback remains available. Recordings are processed in RAM without audio files or transcript logs. The detailed offline form remains at `/?demo=forms`. Switch DE/EN on screen, including during an interview, without losing recorded facts.
+4. After both sections are confirmed, the app shows the **estimated care need**: hours per month, a simplified band (no Pflegegeld / levels 1-2 / levels 3-4 / level 4+) and the exact official level in small print. The estimate uses the official reference values of the Einstufungsverordnung, computed by plain code, never by AI ([rules and levels](docs/14-rules-and-levels.md)). The user downloads the preparation PDF and deletes the temporary session.
+5. **AI profiles:** `api`, `hybrid` (default) or fully `local` (Ollama + Qwen, Whisper, Piper; no keys, works offline), see [AI profiles](docs/13-ai-profiles.md). In API profiles, conversation uses OpenAI or Claude after the **local OpenAI Privacy Filter**. Speech recognition runs locally on your server; ElevenLabs v4 Turbo speaks locally filtered assistant text with character timestamps. A local voice/text fallback remains available. Recordings are processed in RAM without audio files or transcript logs. The detailed offline form remains at `/?demo=forms`. Switch DE/EN on screen, including during an interview, without losing recorded facts.
 
 Privacy: sessions and filtered conversation replies live temporarily in backend RAM, with inactivity expiry and explicit deletion. No patient files, browser storage or transcript logs are created. External AI is blocked if local filtering is missing, fails, or cannot preserve a useful description. Filtered care descriptions remain sensitive; redaction is not a guarantee of anonymity.
 
 The original ten-question card/calculator demo is preserved at **`/?demo=legacy`**. Its deterministic rule engine and PDF remain available; its rule table is still unverified. Both legacy Anthropic call paths now require local privacy filtering too.
 
 ## Setup once
+
+**Everything at once (Windows, all profiles incl. local models, ~9 GB):** `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-local.ps1`, then start with `.\scripts\run-local.ps1 -AiProfile local` (or `hybrid` / `api`). Details and team testing rules: [docs/13-ai-profiles.md](docs/13-ai-profiles.md).
+
+Manual setup:
 
 Requirements: Python 3.11+, Node 20+, a modern browser with microphone recording support. Phone microphone access requires HTTPS; see laptop sharing below.
 
@@ -101,7 +105,7 @@ The current session API lives under `/api/assessment`: `/config`, `/start`, and 
 
 ## Status
 
-- Rule table is a **draft** from the team MVP doc and is **not yet verified** against the Einstufungsverordnung (see `rules/SOURCES.md` and `docs/08-mvp-review-notes.md`).
+- Rule values are taken from the Einstufungsverordnung (version 05.11.2025) with a paragraph per value, but are **not yet confirmed by a domain expert** (see `rules/SOURCES.md`, `docs/14-rules-and-levels.md`).
 - Default frontend: section-based interview, review corrections, unknowns, PDF and deletion are implemented. Natural conversation requires a locally provisioned Privacy Filter and OpenAI API key. Recognition uses local Whisper; ElevenLabs v4 Turbo playback needs its own key and selected voice. Local/text playback is the fallback.
 - Full legal questionnaire coverage and professional validation remain outside this technical slice. Email sending is not implemented.
 
@@ -109,7 +113,7 @@ The current session API lives under `/api/assessment`: `/config`, `/start`, and 
 
 | Area | Folder | Owner |
 |---|---|---|
-| Rules and domain | `rules/`, `backend/app/engine.py` | TBD |
+| Rules, levels and report | `rules/`, `backend/app/assessment_rules.py`, `backend/app/assessment_report.py` | Vlad |
 | Backend and LLM | `backend/app/` | TBD |
 | Frontend | `frontend/` | TBD |
 | Voice, PDF, hosting, README | `backend/app/transcription*.py`, `backend/app/synthesis*.py`, `backend/app/assessment_report.py`, `frontend/src/useAssistantSpeech.ts`, `frontend/src/useAudioRecorder.ts`, `scripts/` | TBD |

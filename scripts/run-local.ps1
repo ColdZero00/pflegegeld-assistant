@@ -1,5 +1,8 @@
 # Build and serve the complete app in this terminal. No global installation.
+# -AiProfile local|hybrid|api overrides AI_PROFILE from .env for this run (see docs/13-ai-profiles.md).
+param([ValidateSet('local', 'hybrid', 'api')][string]$AiProfile = '')
 $ErrorActionPreference = 'Stop'
+if ($AiProfile) { $env:AI_PROFILE = $AiProfile; Write-Host "AI profile: $AiProfile" }
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $pythonExe = Join-Path $projectRoot 'backend\.venv\Scripts\python.exe'
 $npmCommand = Get-Command npm.cmd -ErrorAction SilentlyContinue

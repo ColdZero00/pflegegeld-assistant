@@ -1,0 +1,2 @@
+# Fully local voice for AI_PROFILE=local (TTS_PROVIDER=piper). Voices: scripts/setup_piper_voices.py
+piper-tts>=1.2

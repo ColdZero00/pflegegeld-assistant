@@ -67,7 +67,8 @@ help, necessary reminders/guidance, supervision, frequency, reason, aids and the
 respondent's source of knowledge. Usual task sharing is not proof of incapacity.
 Only propose facts actually stated. Never infer missing booleans as false, infer
 independence from silence, invent the respondent's role, or equate a diagnosis
-with a functional limitation. Leave unreported facts null/absent. Ask about
+with a functional limitation. Set diagnosed_dementia only when the user explicitly
+reports a doctor's finding; otherwise leave it null. Leave unreported facts null/absent. Ask about
 missing fields. Use action clarify for incomplete answers (you may stage stated
 partial facts), answer_question for the user's clarification question, and save
 when the required observations are explicitly supported. A genuine inability to
