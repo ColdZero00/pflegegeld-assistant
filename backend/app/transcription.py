@@ -192,7 +192,8 @@ def _transcribe_openai(data: bytes, lang: str, media_type: str) -> str:
             response = client.post("https://api.openai.com/v1/audio/transcriptions",
                 headers={"Authorization": f"Bearer {settings.openai_api_key}"},
                 data={"model": settings.openai_stt_model, "language": lang, "response_format": "json"},
-                files={"file": (f"answer.{_EXTENSIONS.get(media_type, 'webm')}", data, media_type)},
+                # bytes, not the upload's bytearray: httpx treats anything else as a file and calls .read().
+                files={"file": (f"answer.{_EXTENSIONS.get(media_type, 'webm')}", bytes(data), media_type)},
                 extensions=debug_log.http_extensions())
             response.raise_for_status()
             text = str(response.json().get("text", "")).strip()
