@@ -25,6 +25,7 @@ A voice/text assistant that helps Austrian families prepare for the Pflegegeld (
 | A chat/voice/speech provider | `chat_providers.py`, `voice_providers.py`, `transcription.py`, `config.py` | `.env.example`, `docs/13-ai-profiles.md`, `tests/test_providers.py` |
 | Prompt behaviour | `conversation.py` `INSTRUCTIONS` | Run a real turn with `scripts/diagnose_local_llm.py` when using a local model |
 | Report layout | `assessment_report.py` | Check visually with `scripts/render_sample_report.py` |
+| Reply latency, prepared speech | `speech_cache.py`, `synthesis_api.py` (`prefetch_reply`, `prewarm`), `conversation.py` (`prompts_for`, `_BROWSER_PHRASES`) | `docs/18-faster-replies.md`; keep `_BROWSER_PHRASES` in step with `voiceCopy.ts` |
 
 ## Working rules
 
