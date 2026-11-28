@@ -7,6 +7,7 @@ import { useAudioRecorder } from "./useAudioRecorder";
 import { classifyFailure, repeatsQuestion, speakingTip, type FailureKind } from "./failure";
 import { currentInteraction, debugPanelEnabled, Interaction, logEvent } from "./debugLog";
 import { DebugPanel } from "./DebugPanel";
+import { GlassOrb } from "./GlassOrb";
 import { summarizeAnswer, voiceCopy } from "./voiceCopy";
 import { WordSubtitles } from "./WordSubtitles";
 import { EstimateCard } from "./EstimateCard";
@@ -293,7 +294,9 @@ export default function AssessmentApp() {
           {retry.tip && <p className="voice-retry-tip">{retry.tip}</p>}
         </div>}
         <p className="voice-sr-only" role="status">{line}</p>
-        {busy && !reading && <span className="voice-thinking" role="status">{t.thinking}</span>}
+        {/* Visible only while the person waits: the answer is processed, then the spoken reply is prepared. */}
+        {started && (busy && !reading ? <GlassOrb stage="processing" labels={t.wait} />
+          : reading && speechMode === null ? <GlassOrb stage="preparing" labels={t.wait} /> : null)}
         {speechMode && speechMode !== "elevenlabs" && !reading && <p className="voice-mode-note" role={speechIssue ? "status" : undefined}>
           {speechIssue && <>{speechIssue === "voice_plan" ? t.voicePlanRequired : speechIssue === "billing" ? t.voiceBillingRequired : speechIssue === "access" ? t.voiceAccessDenied : t.remoteVoiceUnavailable} </>}
           {speechMode === "local" ? t.localVoiceFallback : t.voiceUnavailable}
