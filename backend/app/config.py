@@ -1,6 +1,8 @@
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -20,6 +22,11 @@ class Settings(BaseSettings):
     privacy_filter_device: Literal["cpu", "cuda"] = "cpu"
     assessment_ttl_seconds: int = 1800
     assessment_max_sessions: int = 128
+    speech_model_path: str = ""
+    speech_device: Literal["cpu", "cuda"] = "cpu"
+    speech_max_seconds: int = Field(default=90, ge=1, le=180)
+    speech_max_bytes: int = Field(default=8 * 1024 * 1024, ge=1024, le=16 * 1024 * 1024)
+    demo_access_token: str = ""
     rules_dir: Path = REPO_ROOT / "rules"
     demo_dir: Path = REPO_ROOT / "demo"
     frontend_dist: Path = REPO_ROOT / "frontend" / "dist"

@@ -1,0 +1,209 @@
+"""Local-only speech recognition; uploaded audio is decoded and used in RAM.
+
+No request-time downloads, audio files, transcript logging or external speech API.
+Only the already existing conversation adapter may contact a model provider,
+after its local Privacy Filter has checked the transcription and context.
+"""
+from collections import OrderedDict
+from dataclasses import dataclass
+from hashlib import sha256
+from importlib.util import find_spec
+from io import BytesIO
+from pathlib import Path
+from threading import Lock, RLock
+import time
+
+from .assessment import AssessmentError
+from .config import settings
+from .conversation import TurnResponse
+
+SAMPLE_RATE = 16000
+ALLOWED_MEDIA_TYPES = frozenset({"audio/webm", "audio/mp4", "audio/ogg", "audio/wav", "audio/x-wav", "audio/mpeg"})
+_inference = Lock()
+_model = None
+_model_key = None
+
+
+def _checkpoint() -> Path:
+    value = getattr(settings, "speech_model_path", "").strip()
+    if not value or "://" in value or value.startswith(("\\\\", "//")):
+        raise AssessmentError(503, "Local speech recognition is not configured. Please type your answer.")
+    try:
+        directory = Path(value).expanduser().resolve(strict=True)
+        if str(directory).startswith(("\\\\", "//")) or not directory.is_dir():
+            raise ValueError()
+        # Requiring the tokenizer prevents WhisperModel's remote tokenizer fallback.
+        if not all((directory / name).is_file() for name in ("model.bin", "config.json", "tokenizer.json")):
+            raise ValueError()
+        return directory
+    except (OSError, ValueError):
+        raise AssessmentError(503, "Local speech recognition is not configured. Please type your answer.") from None
+
+
+def speech_configured() -> bool:
+    try:
+        _checkpoint()
+        return find_spec("faster_whisper") is not None and find_spec("av") is not None
+    except Exception:
+        return False
+
+
+def _decode(data: bytes):
+    """Decode once through bounded, in-memory PyAV resampling.
+
+    Unlike handing a filename or URL to a decoder, BytesIO and the restricted
+    protocol list cannot fetch an embedded external audio source.
+    """
+    import av
+    import numpy as np
+
+    limit = getattr(settings, "speech_max_seconds", 90)
+    duration = 0.0
+    frames = 0
+    sample_count = 0
+    pieces = []
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
+
+    def append_resampled(output):
+        nonlocal sample_count
+        for resampled in output:
+            array = resampled.to_ndarray().reshape(-1)
+            sample_count += array.size
+            if sample_count > int(limit * SAMPLE_RATE) + SAMPLE_RATE // 10:
+                raise AssessmentError(413, f"Please keep recordings under {limit} seconds.")
+            pieces.append(array)
+
+    with av.open(BytesIO(data), mode="r", options={"protocol_whitelist": "pipe", "enable_drefs": "0", "use_absolute_path": "0"}) as container:
+        if not set(container.format.name.split(",")) & {"mov", "mp4", "matroska", "webm", "ogg", "wav", "mp3"}:
+            raise AssessmentError(415, "This audio container is not supported. Please record your answer again.")
+        if not container.streams.audio:
+            raise AssessmentError(422, "No audio was found. Please record your answer again.")
+        for frame in container.decode(audio=0):
+            frames += 1
+            if not frame.sample_rate or frame.samples <= 0:
+                raise AssessmentError(422, "This recording could not be decoded. Please record it again.")
+            duration += frame.samples / frame.sample_rate
+            if duration > limit or frames > 20000:
+                raise AssessmentError(413, f"Please keep recordings under {limit} seconds.")
+            append_resampled(resampler.resample(frame))
+        append_resampled(resampler.resample(None))
+    if not frames or duration < 0.1:
+        raise AssessmentError(422, "No speech was found. Please record your answer again.")
+    if not pieces or not sample_count:
+        raise AssessmentError(422, "No speech was found. Please record your answer again.")
+    return np.concatenate(pieces).astype(np.float32) / 32768.0
+
+
+def _get_model():
+    global _model, _model_key
+    directory = _checkpoint()
+    device = getattr(settings, "speech_device", "cpu")
+    key = (str(directory), device)
+    if _model is None or key != _model_key:
+        from faster_whisper import WhisperModel
+        _model = WhisperModel(str(directory), device=device,
+                              compute_type="int8" if device == "cpu" else "float16",
+                              local_files_only=True, cpu_threads=4, num_workers=1)
+        _model_key = key
+    return _model
+
+
+def transcribe_audio(data: bytes, lang: str) -> str:
+    if not data or len(data) > getattr(settings, "speech_max_bytes", 8 * 1024 * 1024):
+        raise AssessmentError(413 if data else 422, "Please record a shorter answer or type it instead.")
+    if not _inference.acquire(blocking=False):
+        raise AssessmentError(429, "Speech recognition is busy. Please try again in a moment.")
+    waveform = None
+    try:
+        _checkpoint()  # Fail before imports/decoding when local assets are absent.
+        waveform = _decode(data)
+        segments, _ = _get_model().transcribe(waveform, language=lang, beam_size=3,
+            vad_filter=True, condition_on_previous_text=False, log_progress=False)
+        parts = []
+        total = 0
+        for segment in segments:
+            if getattr(segment, "no_speech_prob", 0) > 0.8:
+                continue
+            part = segment.text.strip()
+            total += len(part) + 1
+            if total > 4000:
+                raise AssessmentError(422, "Please record a shorter answer or type it instead.")
+            if part:
+                parts.append(part)
+        text = " ".join(parts).strip()
+        if not text:
+            raise AssessmentError(422, "No speech was found. Please record your answer again.")
+        return text
+    except AssessmentError:
+        raise
+    except (ImportError, ModuleNotFoundError):
+        raise AssessmentError(503, "Local speech recognition is not installed. Please type your answer.") from None
+    except Exception:
+        # Decoder/framework errors can contain file paths, audio metadata or text.
+        raise AssessmentError(422, "This recording could not be recognised. Please record it again or type your answer.") from None
+    finally:
+        waveform = None
+        _inference.release()
+
+
+@dataclass
+class _Result:
+    fingerprint: str
+    revision: int
+    response: dict
+    expires_at: float
+
+
+class AudioTurns:
+    """Bounded retry cache containing only hashes and filtered result text."""
+    def __init__(self):
+        self._lock = RLock()
+        self._results: OrderedDict[tuple[str, str], _Result] = OrderedDict()
+
+    def cleanup(self):
+        with self._lock:
+            now = time.monotonic()
+            for key in list(self._results):
+                if self._results[key].expires_at <= now:
+                    del self._results[key]
+
+    def clear(self):
+        with self._lock:
+            self._results.clear()
+
+    def delete(self, session_id: str):
+        with self._lock:
+            for key in list(self._results):
+                if key[0] == session_id:
+                    del self._results[key]
+
+    def has(self, session_id: str, command_id: str, revision: int) -> bool:
+        with self._lock:
+            self.cleanup()
+            result = self._results.get((session_id, command_id))
+            return result is not None and result.revision == revision
+
+    def cached(self, session_id: str, command_id: str, fingerprint: str, snapshot):
+        with self._lock:
+            self.cleanup()
+            result = self._results.get((session_id, command_id))
+            if result is None:
+                return None
+            if result.fingerprint != fingerprint:
+                raise AssessmentError(409, "Command identifier has already been used with different data")
+            return TurnResponse(session=snapshot, **result.response)
+
+    def remember(self, session_id: str, command_id: str, revision: int, fingerprint: str, response: TurnResponse):
+        with self._lock:
+            self.cleanup()
+            self._results[(session_id, command_id)] = _Result(fingerprint, revision,
+                response.model_dump(exclude={"session"}), time.monotonic() + response.session.expires_in_seconds)
+            while len(self._results) > max(1, getattr(settings, "assessment_max_sessions", 128)) * 16:
+                self._results.popitem(last=False)
+
+
+audio_turns = AudioTurns()
+
+
+def fingerprint_audio(data: bytes, revision: int, media_type: str) -> str:
+    return sha256(f"{revision}:{media_type}:".encode() + data).hexdigest()

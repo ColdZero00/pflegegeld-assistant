@@ -118,6 +118,17 @@ def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
         return Proposal.model_validate_json(safe_result)
     except PrivacyBlocked:
         raise
+    except httpx.HTTPStatusError as error:
+        status = error.response.status_code
+        if status in {401, 403}:
+            message = "The AI service did not accept the server's API credentials. Please check the server API configuration."
+        elif status == 429:
+            message = "The AI service's usage or credit limit has been reached. Please check API billing and limits or try again later."
+        elif status in {400, 404, 422}:
+            message = "The AI service rejected this request. Please check the configured model and request settings."
+        else:
+            message = "The AI service is temporarily unavailable. Please try again later."
+        raise assessment.AssessmentError(503, message) from None
     except (httpx.HTTPError, ValidationError, ValueError, KeyError, IndexError, TypeError):
         raise assessment.AssessmentError(502, "The assistant could not process this answer. Please try again or use the structured form.") from None
 

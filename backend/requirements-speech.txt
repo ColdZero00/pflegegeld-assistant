@@ -1,0 +1,2 @@
+# Optional local-only transcription; no external audio API is used.
+faster-whisper>=1.1,<2

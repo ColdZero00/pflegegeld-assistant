@@ -296,3 +296,32 @@ def test_invalid_input_is_not_echoed(interview):
     assert response.status_code == 422
     assert "synthetic-private-value" not in response.text
     assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize("status,expected", [(429, "usage or credit"), (401, "credentials"),
+                                             (400, "configured model"), (500, "temporarily unavailable")])
+def test_provider_errors_are_actionable_without_echoing_provider_content(monkeypatch, status, expected):
+    started = assessment.AssessmentStore().create("en")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+
+    class Provider:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def post(self, url, **kwargs):
+            response = chat.httpx.Response(status, request=chat.httpx.Request("POST", url),
+                                           json={"error": {"message": "synthetic-private-provider-content"}})
+            return response
+
+    monkeypatch.setattr(chat.httpx, "Client", Provider)
+    with pytest.raises(assessment.AssessmentError) as failure:
+        chat.propose(started.session, "What happens next?")
+    assert failure.value.status_code == 503
+    assert expected in failure.value.detail
+    assert "synthetic-private-provider-content" not in failure.value.detail

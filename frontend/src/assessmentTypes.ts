@@ -63,6 +63,7 @@ export interface AssessmentConfig {
   realtime_available: boolean;
   assistant_available: boolean;
   privacy_filter_configured: boolean;
+  speech_available: boolean;
 }
 
 export interface ConversationTurn {

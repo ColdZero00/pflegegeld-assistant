@@ -20,16 +20,21 @@ async function checked(response: Response) {
 }
 
 export function accessHeaders(access: SessionAccess): Record<string, string> {
-  return { Authorization: `Bearer ${access.token}` };
+  return { ...demoHeaders(), Authorization: `Bearer ${access.token}` };
+}
+
+export function demoHeaders(): Record<string, string> {
+  const invite = new URLSearchParams(window.location.hash.slice(1)).get("invite");
+  return invite ? { "X-Demo-Access": invite } : {};
 }
 
 export async function getAssessmentConfig(): Promise<AssessmentConfig> {
-  return (await checked(await fetch(`${base}/config`, { cache: "no-store" }))).json();
+  return (await checked(await fetch(`${base}/config`, { headers: demoHeaders(), cache: "no-store" }))).json();
 }
 
 export async function startAssessment(lang: Language): Promise<{ access_token: string; session: AssessmentSession }> {
   return (await checked(await fetch(`${base}/start`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST", headers: { ...demoHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ lang, consent: true }),
   }))).json();
 }
@@ -46,6 +51,7 @@ async function command(access: SessionAccess, action: string, revision: number, 
 }
 
 export const readyAssessment = (access: SessionAccess, revision: number) => command(access, "ready", revision);
+export const setAssessmentLanguage = (access: SessionAccess, revision: number, lang: Language) => command(access, "language", revision, { lang });
 export const saveAssessmentAnswer = (access: SessionAccess, revision: number, question_id: string, facts: Facts) =>
   command(access, "answer", revision, { question_id, facts });
 export const markAssessmentUnknown = (access: SessionAccess, revision: number, question_id: string, reason: string, source: Source) =>
@@ -75,5 +81,14 @@ export async function sendConversationTurn(access: SessionAccess, revision: numb
   return (await checked(await fetch(`${base}/${access.id}/turn`, {
     method: "POST", headers: { ...accessHeaders(access), "Content-Type": "application/json" },
     body: JSON.stringify({ revision, command_id: crypto.randomUUID(), text }),
+  }))).json();
+}
+
+export async function sendAudioTurn(access: SessionAccess, revision: number, audio: Blob, signal?: AbortSignal): Promise<ConversationTurn> {
+  return (await checked(await fetch(`${base}/${access.id}/audio-turn`, {
+    method: "POST", signal,
+    headers: { ...accessHeaders(access), "Content-Type": audio.type || "application/octet-stream",
+      "X-Session-Revision": String(revision), "X-Command-Id": crypto.randomUUID() },
+    body: audio,
   }))).json();
 }

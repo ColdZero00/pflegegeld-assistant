@@ -9,10 +9,10 @@ A voice assistant that helps families **prepare for the Pflegegeld assessment vi
 ## How it works
 
 1. Tap the single **Start a conversation** button. The assistant greets you and speaks one question at a time, with word-by-word subtitles. The interview covers **two sections with three representative questions each**, in German or English.
-2. Tap the microphone to answer; the transcript is sent automatically when recording finishes. Or type an answer and press Send. The assistant clarifies incomplete answers; the backend distinguishes independence, partial assistance, dependence and unknown information.
+2. Tap the microphone to answer; the recording is sent to your server when it finishes and transcribed there locally. Or type an answer and press Send. The assistant clarifies incomplete answers; the backend distinguishes independence, partial assistance, dependence and unknown information.
 3. At each section boundary, a compact review lists the questions and recorded observations. Press **Continue** to confirm, or mark incorrect answers and press **Repeat these steps** to re-answer only those questions.
 4. After both sections are confirmed, the user can download a factual preparation PDF and delete the temporary session. This subset does not calculate a legal care level.
-5. Conversation uses OpenAI only after the **local OpenAI Privacy Filter** has removed identifiers. Speech recognition and playback use on-device services only; unsupported browsers retain the typed path. The detailed offline form remains at `/?demo=forms`. Choose a language with `?lang=en` or `?lang=de`.
+5. Conversation uses OpenAI only after the **local OpenAI Privacy Filter** has removed identifiers. Speech recognition runs on your server; playback uses local device voices. Recordings are processed in RAM without audio files or transcript logs. The detailed offline form remains at `/?demo=forms`. Switch DE/EN on screen, including during an interview, without losing recorded facts.
 
 Privacy: sessions and filtered conversation replies live temporarily in backend RAM, with inactivity expiry and explicit deletion. No patient files, browser storage or transcript logs are created. External AI is blocked if local filtering is missing, fails, or cannot preserve a useful description. Demo uses fictional adults only. Filtered care descriptions remain sensitive; redaction is not a guarantee of anonymity.
 
@@ -20,7 +20,7 @@ The original ten-question card/calculator demo is preserved at **`/?demo=legacy`
 
 ## Quick start (local)
 
-Requirements: Python 3.11+, Node 20+, Chrome or Edge (for browser speech recognition).
+Requirements: Python 3.11+, Node 20+, a modern browser with microphone recording support. Phone microphone access requires HTTPS; see laptop sharing below.
 
 ```bash
 # 1) Backend (terminal 1)
@@ -43,6 +43,10 @@ For optional conversational clarification, copy `.env.example` to `.env`, config
 **One-process mode (what we host):** `cd frontend && npm run build`, then start the backend. It serves the built frontend at http://localhost:8000.
 
 Windows shortcut after dependencies are installed: `.\scripts\run-local.ps1` builds and serves the complete app at `http://127.0.0.1:8000`. It also recognizes a portable Node installation in the ignored `.tools/` folder.
+
+**Phone access and a shareable HTTPS link:** `.\scripts\start-laptop.ps1` runs the app on your laptop behind an invitation-protected temporary Cloudflare URL. Keep the laptop awake and terminal open. Cloudflare relays recordings before local transcription, so use fictional test cases. See [laptop hosting and sharing](docs/11-laptop-hosting.md).
+
+For local transcription, install `backend/requirements-speech.txt`, run `python scripts/setup_speech_model.py`, and set the printed `SPEECH_MODEL_PATH` in `.env`. See [speech setup](docs/10-interview-implementation.md#server-speech-recognition).
 
 Shortcut: `.\scripts\dev.ps1` (Windows) or `./scripts/dev.sh` starts both.
 

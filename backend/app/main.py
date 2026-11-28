@@ -12,7 +12,10 @@ from . import assessment
 from .assessment_api import router as assessment_router
 from .conversation import conversation
 from .conversation_api import router as conversation_router
+from .transcription_api import router as transcription_router
+from .transcription import audio_turns
 from .config import settings
+from .sharing import demo_access_guard
 
 
 @asynccontextmanager
@@ -21,6 +24,7 @@ async def lifespan(app: FastAPI):
         while True:
             assessment.store.cleanup()
             conversation.cleanup()
+            audio_turns.cleanup()
             await asyncio.sleep(15)
 
     expiry = asyncio.create_task(expire_sessions())
@@ -31,6 +35,7 @@ async def lifespan(app: FastAPI):
         with suppress(asyncio.CancelledError):
             await expiry
         conversation.clear()
+        audio_turns.clear()
         # No patient state survives server shutdown.
         assessment.store.clear()
 
@@ -41,6 +46,8 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
 app.include_router(router)
 app.include_router(assessment_router)
 app.include_router(conversation_router)
+app.include_router(transcription_router)
+app.middleware("http")(demo_access_guard)
 
 
 @app.middleware("http")

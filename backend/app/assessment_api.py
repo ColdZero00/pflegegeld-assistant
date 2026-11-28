@@ -5,11 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from . import assessment
-from .assessment_models import (AnswerRequest, AssessmentConfig, Command, ConfirmSectionRequest,
+from .assessment_models import (AnswerRequest, AssessmentConfig, Command, ConfirmSectionRequest, LanguageRequest,
                                 RepeatSectionRequest, SessionSnapshot, StartRequest, StartResponse, UnknownRequest)
 from .assessment_report import build_assessment_pdf
 from .config import settings
 from .privacy_guard import filter_configured
+from .transcription import audio_turns, speech_configured
 
 router = APIRouter(prefix="/api/assessment", tags=["assessment"])
 bearer = HTTPBearer(auto_error=False)
@@ -39,6 +40,7 @@ def configuration(response: Response):
     configured = filter_configured()
     return AssessmentConfig(sections=assessment.SECTIONS,
                             realtime_available=False, privacy_filter_configured=configured,
+                            speech_available=speech_configured(),
                             assistant_available=bool(settings.openai_api_key) and not settings.mock_llm and configured)
 
 
@@ -61,6 +63,12 @@ def ready(session_id: str, req: Command, token: Token, response: Response):
 def answer(session_id: str, req: AnswerRequest, token: Token, response: Response):
     return _call(response, lambda: assessment.store.answer(
         session_id, token, req.revision, req.command_id, req.question_id, req.facts))
+
+
+@router.post("/{session_id}/language", response_model=SessionSnapshot)
+def language(session_id: str, req: LanguageRequest, token: Token, response: Response):
+    return _call(response, lambda: assessment.store.set_language(
+        session_id, token, req.revision, req.command_id, req.lang))
 
 
 @router.post("/{session_id}/unknown", response_model=SessionSnapshot)
@@ -93,4 +101,5 @@ def finish(session_id: str, token: Token, response: Response):
     _call(response, lambda: assessment.store.delete(session_id, token))
     from .conversation import conversation
     conversation.delete(session_id)
+    audio_turns.delete(session_id)
     return Response(status_code=204, headers=NO_STORE)

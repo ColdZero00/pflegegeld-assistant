@@ -1,0 +1,320 @@
+"""Synthetic audio/privacy tests. Provider transports and ASR weights are mocked."""
+import asyncio
+import builtins
+from io import BytesIO
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import wave
+
+from fastapi.testclient import TestClient
+import pytest
+from starlette.requests import ClientDisconnect, Request
+from starlette.responses import Response
+
+from app import assessment, transcription as speech, transcription_api as route
+from app.assessment import AssessmentError, AssessmentStore
+from app.assessment_models import Facts
+from app.config import settings
+from app.conversation import Conversation, Proposal, TurnResponse
+import app.conversation as chat
+from app.main import app
+from app.privacy_guard import PrivacyBlocked
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(assessment, "store", AssessmentStore())
+    monkeypatch.setattr(route, "audio_turns", speech.AudioTurns())
+    monkeypatch.setattr(route, "conversation", Conversation())
+    monkeypatch.setattr(settings, "demo_access_token", "")
+    monkeypatch.setattr(settings, "openai_api_key", "synthetic-only-key")
+    monkeypatch.setattr(settings, "mock_llm", False)
+    with TestClient(app) as api:
+        yield api
+
+
+def begin(client):
+    created = client.post("/api/assessment/start", json={"lang": "en", "consent": True}).json()
+    base = f"/api/assessment/{created['session']['id']}"
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    snapshot = client.post(base + "/ready", headers=headers, json={"revision": 0, "command_id": "ready"}).json()
+    return base, headers, snapshot, created["access_token"]
+
+
+def send(client, base, headers, revision=1, command="voice-1", data=b"synthetic audio", content_type="audio/webm;codecs=opus"):
+    return client.post(base + "/audio-turn", content=data, headers={**headers,
+        "Content-Type": content_type, "X-Session-Revision": str(revision), "X-Command-Id": command})
+
+
+def test_audio_auth_phase_and_revision_before_transcription(client, monkeypatch):
+    base, headers, snapshot, _ = begin(client)
+    monkeypatch.setattr(route, "transcribe_audio", lambda *_: pytest.fail("ASR must not run"))
+    assert send(client, base, {}).status_code == 401
+    assert send(client, base, {"Authorization": "Bearer wrong"}).status_code == 404
+    assert send(client, base, headers, revision=0).status_code == 409
+    assert send(client, base, headers, content_type="application/json").status_code == 415
+    assert send(client, base, headers, data=b"").status_code == 422
+    for index in range(3):
+        snapshot = client.post(base + "/unknown", headers=headers, json={"revision": snapshot["revision"],
+            "command_id": f"unknown-{index}", "question_id": snapshot["question_id"], "reason": "Not observed", "source": "relative"}).json()
+    assert snapshot["phase"] == "section_review"
+    assert send(client, base, headers, revision=snapshot["revision"]).status_code == 409
+
+
+def test_audio_size_and_header_validation(client, monkeypatch):
+    base, headers, _, _ = begin(client)
+    monkeypatch.setattr(settings, "speech_max_bytes", 8)
+    monkeypatch.setattr(route, "transcribe_audio", lambda *_: pytest.fail("ASR must not run"))
+    assert send(client, base, headers, data=b"123456789").status_code == 413
+    for revision in ("-1", "1.0", "+1", "12345678901", ""):
+        assert send(client, base, headers, revision=revision, data=b"a").status_code == 422
+    assert send(client, base, headers, command="", data=b"a").status_code == 422
+
+
+def test_transcript_is_filtered_before_provider_and_raw_audio_not_retained(client, monkeypatch):
+    base, headers, snapshot, _ = begin(client)
+    events, held = [], []
+
+    def transcribe(data, lang):
+        events.append("local-asr")
+        assert isinstance(data, bytearray) and lang == "en"
+        held.append(data)
+        return "Alice needs some help."
+
+    def filter_text(text):
+        events.append("privacy")
+        return text.replace("Alice", "[PRIVATE_PERSON]")
+
+    def propose(current, text):
+        events.append("provider")
+        assert text == "[PRIVATE_PERSON] needs some help."
+        return Proposal(action="clarify", reply="What help is necessary?", facts=Facts(ability="partial"))
+
+    monkeypatch.setattr(route, "transcribe_audio", transcribe)
+    monkeypatch.setattr(chat, "sanitize_for_external", filter_text)
+    monkeypatch.setattr(chat, "propose", propose)
+    result = send(client, base, headers)
+    assert result.status_code == 200
+    assert "Alice" not in result.text and "synthetic audio" not in result.text
+    assert result.json()["privacy_redacted"] is True
+    assert result.json()["session"]["question_id"] == snapshot["question_id"]
+    assert events == ["local-asr", "privacy", "provider"]
+    assert held == [bytearray()]
+
+
+def test_filter_failure_never_calls_provider_or_mutates_session(client, monkeypatch):
+    base, headers, snapshot, _ = begin(client)
+    held = []
+    def transcribe(data, lang):
+        held.append(data)
+        return "Alice"
+    def blocked(text):
+        raise PrivacyBlocked(422, "Please rephrase without identifiers.")
+    monkeypatch.setattr(route, "transcribe_audio", transcribe)
+    monkeypatch.setattr(chat, "sanitize_for_external", blocked)
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Provider must not run"))
+    result = send(client, base, headers)
+    assert result.status_code == 422 and result.headers["X-Privacy-Status"] == "blocked"
+    assert "Alice" not in result.text
+    current = client.get(base, headers=headers).json()
+    assert current["revision"] == snapshot["revision"] and current["answers"] == {}
+    assert held == [bytearray()]
+
+
+def test_retries_do_not_retranscribe_or_recontact_provider(client, monkeypatch):
+    base, headers, _, _ = begin(client)
+    calls = []
+    monkeypatch.setattr(route, "transcribe_audio", lambda *_: calls.append("asr") or "I do not know.")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: calls.append("provider") or Proposal(action="unknown",
+        reply="We will record that as unknown.", facts=Facts(unknown_reason="Not observed", source="relative")))
+    first = send(client, base, headers)
+    second = send(client, base, headers)
+    assert first.status_code == second.status_code == 200
+    assert second.json()["session"]["revision"] == first.json()["session"]["revision"]
+    assert calls == ["asr", "provider"]
+    assert send(client, base, headers, data=b"changed audio").status_code == 409
+    assert calls == ["asr", "provider"]
+
+
+def test_stale_or_deleted_session_after_asr_never_calls_provider(client, monkeypatch):
+    base, headers, snapshot, token = begin(client)
+    def transcribe(data, lang):
+        assessment.store.set_language(snapshot["id"], token, snapshot["revision"], "language-race", "de")
+        return "Do not transmit stale facts."
+    monkeypatch.setattr(route, "transcribe_audio", transcribe)
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Stale transcript reached provider"))
+    assert send(client, base, headers).status_code == 409
+
+
+def test_disconnected_upload_is_released_and_never_transcribed(client, monkeypatch):
+    base, headers, snapshot, token = begin(client)
+    monkeypatch.setattr(route, "transcribe_audio", lambda *_: pytest.fail("Disconnected audio must not be transcribed"))
+    events = [{"type": "http.disconnect"}]
+    async def receive():
+        return events.pop(0) if events else {"type": "http.disconnect"}
+    request = Request({"type": "http", "method": "POST", "path": base + "/audio-turn", "headers": [
+        (b"content-type", b"audio/webm"), (b"x-session-revision", b"1"), (b"x-command-id", b"disconnected")],
+        "query_string": b""}, receive)
+    async def invoke():
+        with pytest.raises(Exception) as error:
+            await route.audio_turn(snapshot["id"], request, token, Response())
+        assert error.value.status_code == 499
+    asyncio.run(invoke())
+    assert route._uploads.acquire(blocking=False)
+    route._uploads.release()
+
+
+def test_disconnect_after_local_asr_prevents_external_call(client, monkeypatch):
+    base, headers, snapshot, token = begin(client)
+    monkeypatch.setattr(route, "transcribe_audio", lambda *_: "Must not leave this server")
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Disconnected result reached provider"))
+    events = [{"type": "http.request", "body": b"synthetic audio", "more_body": False}]
+    async def receive():
+        return events.pop(0) if events else {"type": "http.request", "body": b"", "more_body": False}
+    request = Request({"type": "http", "method": "POST", "path": base + "/audio-turn", "headers": [
+        (b"content-type", b"audio/webm"), (b"x-session-revision", b"1"), (b"x-command-id", b"disconnect-after")],
+        "query_string": b""}, receive)
+    checks = iter([False, True])
+    async def disconnected():
+        return next(checks)
+    monkeypatch.setattr(request, "is_disconnected", disconnected)
+    async def invoke():
+        with pytest.raises(Exception) as error:
+            await route.audio_turn(snapshot["id"], request, token, Response())
+        assert error.value.status_code == 499
+    asyncio.run(invoke())
+
+
+def test_asr_errors_are_safe_and_no_provider_is_called(client, monkeypatch):
+    base, headers, _, _ = begin(client)
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Provider must not run"))
+    def no_speech(*_):
+        raise AssessmentError(422, "No speech was found.")
+    monkeypatch.setattr(route, "transcribe_audio", no_speech)
+    result = send(client, base, headers)
+    assert result.status_code == 422 and "No speech" in result.json()["detail"]
+
+
+def test_local_assets_missing_prevents_decoder_or_model_calls(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "speech_model_path", str(tmp_path))
+    monkeypatch.setattr(speech, "_decode", lambda *_: pytest.fail("Decoder must not run"))
+    monkeypatch.setattr(speech, "_get_model", lambda: pytest.fail("Model must not run"))
+    assert speech.speech_configured() is False
+    with pytest.raises(AssessmentError) as error:
+        speech.transcribe_audio(b"synthetic", "en")
+    assert error.value.status_code == 503
+
+
+def test_asr_concurrency_and_runtime_failures_are_bounded(monkeypatch):
+    assert speech._inference.acquire(blocking=False)
+    try:
+        with pytest.raises(AssessmentError) as busy:
+            speech.transcribe_audio(b"synthetic", "en")
+        assert busy.value.status_code == 429
+    finally:
+        speech._inference.release()
+    monkeypatch.setattr(speech, "_checkpoint", lambda: Path("synthetic-local-model"))
+    def broken(_):
+        raise RuntimeError("Synthetic private decoder metadata")
+    monkeypatch.setattr(speech, "_decode", broken)
+    with pytest.raises(AssessmentError) as error:
+        speech.transcribe_audio(b"synthetic", "en")
+    assert "private" not in error.value.detail and error.value.status_code == 422
+    assert speech._inference.acquire(blocking=False)
+    speech._inference.release()
+
+
+def test_model_uses_explicit_local_path_and_cpu_int8(monkeypatch):
+    created = []
+    class Model:
+        def __init__(self, path, **kwargs):
+            created.append((path, kwargs))
+    monkeypatch.setattr(speech, "_checkpoint", lambda: Path("synthetic-model"))
+    monkeypatch.setattr(speech, "_model", None)
+    monkeypatch.setattr(settings, "speech_device", "cpu")
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
+    assert speech._get_model() is speech._get_model()
+    assert created == [("synthetic-model", {"device": "cpu", "compute_type": "int8", "local_files_only": True,
+                                           "cpu_threads": 4, "num_workers": 1})]
+
+
+def test_wave_decoding_is_in_memory_and_duration_bounded(monkeypatch):
+    pytest.importorskip("av")
+    np = pytest.importorskip("numpy")
+    sample_rate = 16000
+    output = BytesIO()
+    with wave.open(output, "wb") as writer:
+        writer.setnchannels(1); writer.setsampwidth(2); writer.setframerate(sample_rate)
+        writer.writeframes(np.zeros(sample_rate, dtype=np.int16).tobytes())
+    recording = output.getvalue()
+    def no_disk(*args, **kwargs):
+        raise AssertionError("Audio processing must not open a disk file")
+    monkeypatch.setattr(builtins, "open", no_disk)
+    decoded = speech._decode(recording)
+    assert decoded.shape == (sample_rate,) and decoded.dtype == np.float32
+    monkeypatch.setattr(settings, "speech_max_seconds", 0.5)
+    with pytest.raises(AssessmentError) as too_long:
+        speech._decode(recording)
+    assert too_long.value.status_code == 413
+
+
+def test_language_switch_preserves_facts_and_produces_stale_audio(client, monkeypatch):
+    base, headers, current, _ = begin(client)
+    facts = {"ability": "partial", "guidance": True, "source_quote": "Fictional observation"}
+    saved = client.post(base + "/answer", headers=headers, json={"revision": current["revision"],
+        "command_id": "partial", "question_id": current["question_id"], "facts": facts}).json()
+    switched = client.post(base + "/language", headers=headers, json={"revision": saved["revision"],
+        "command_id": "language", "lang": "de"})
+    assert switched.status_code == 200
+    changed = switched.json()
+    assert changed["lang"] == "de" and changed["question_id"] == saved["question_id"]
+    assert changed["phase"] == saved["phase"] and changed["answers"] == saved["answers"]
+    retry = client.post(base + "/language", headers=headers, json={"revision": saved["revision"],
+        "command_id": "language", "lang": "de"})
+    assert retry.json()["revision"] == changed["revision"]
+    monkeypatch.setattr(route, "transcribe_audio", lambda *_: pytest.fail("Old-language audio must not be recognised"))
+    assert send(client, base, headers, revision=saved["revision"]).status_code == 409
+    assert client.post(base + "/language", headers=headers, json={"revision": saved["revision"],
+        "command_id": "stale", "lang": "en"}).status_code == 409
+    assert client.post(base + "/language", headers=headers, json={"revision": changed["revision"],
+        "command_id": "invalid", "lang": "fr"}).status_code == 422
+
+
+def test_completed_report_can_change_language_without_changing_reviewed_facts(client):
+    base, headers, snapshot, _ = begin(client)
+    while snapshot["phase"] != "completed":
+        if snapshot["phase"] == "interview":
+            snapshot = client.post(base + "/unknown", headers=headers, json={
+                "revision": snapshot["revision"], "command_id": f"unknown-{snapshot['revision']}",
+                "question_id": snapshot["question_id"], "reason": "Fictional observation not available", "source": "relative"}).json()
+        else:
+            snapshot = client.post(base + "/confirm-section", headers=headers, json={
+                "revision": snapshot["revision"], "command_id": f"confirm-{snapshot['revision']}",
+                "section_id": snapshot["section_id"], "corrections": {}}).json()
+    english = client.get(base + "/report", headers=headers)
+    assert english.status_code == 200 and b"Care-needs report" in english.content
+    switched = client.post(base + "/language", headers=headers, json={
+        "revision": snapshot["revision"], "command_id": "report-language", "lang": "de"}).json()
+    assert switched["phase"] == "completed" and switched["answers"] == snapshot["answers"]
+    german = client.get(base + "/report", headers=headers)
+    assert german.status_code == 200 and b"Pflegebedarfsbericht" in german.content
+
+
+def test_chunked_body_limit_is_enforced_without_content_length(client, monkeypatch):
+    base, headers, snapshot, token = begin(client)
+    monkeypatch.setattr(settings, "speech_max_bytes", 6)
+    monkeypatch.setattr(route, "transcribe_audio", lambda *_: pytest.fail("Oversized upload reached ASR"))
+    events = [{"type": "http.request", "body": b"1234", "more_body": True},
+              {"type": "http.request", "body": b"5678", "more_body": False}]
+    async def receive():
+        return events.pop(0)
+    request = Request({"type": "http", "method": "POST", "path": base + "/audio-turn", "headers": [
+        (b"content-type", b"audio/webm"), (b"x-session-revision", b"1"), (b"x-command-id", b"chunked")],
+        "query_string": b""}, receive)
+    async def invoke():
+        with pytest.raises(Exception) as error:
+            await route.audio_turn(snapshot["id"], request, token, Response())
+        assert error.value.status_code == 413
+    asyncio.run(invoke())

@@ -102,6 +102,10 @@ class AnswerRequest(Command):
     facts: Facts
 
 
+class LanguageRequest(Command):
+    lang: Language
+
+
 class UnknownRequest(Command):
     question_id: str = Field(min_length=1, max_length=64)
     reason: str = Field(min_length=1, max_length=1000)
@@ -123,3 +127,4 @@ class AssessmentConfig(Model):
     realtime_available: bool = False
     assistant_available: bool = False
     privacy_filter_configured: bool = False
+    speech_available: bool = False

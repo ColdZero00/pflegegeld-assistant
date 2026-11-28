@@ -257,6 +257,14 @@ class AssessmentStore:
             session.phase = "interview"
         return self._mutate(session_id, token, revision, command_id, "ready", {}, action)
 
+    def set_language(self, session_id: str, token: str, revision: int, command_id: str,
+                     lang: Language) -> SessionSnapshot:
+        if lang not in {"de", "en"}:
+            raise AssessmentError(422, "Unsupported language")
+        def action(session):
+            session.lang = lang
+        return self._mutate(session_id, token, revision, command_id, "language", {"lang": lang}, action)
+
     def _check_question(self, session: _Session, question_id: str):
         if session.phase != "interview":
             raise AssessmentError(409, "Answers are only accepted during the interview; use the section review controls")

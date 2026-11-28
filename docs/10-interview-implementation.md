@@ -10,9 +10,9 @@ The detailed form at `/?demo=forms`, readiness check, review/corrections, unknow
 
 ## Minimal conversation UI
 
-The default screen has one large Start button. That tap explicitly authorizes the readiness transition: the button disappears, a local voice greets the user, and questions are spoken with word-by-word subtitles. Native word boundaries drive subtitles where supported; a timed text fallback keeps the conversation usable when local speech is unavailable. No questionnaire dashboard or structured fields appear during the conversation. Language follows the browser or `?lang=en` / `?lang=de`.
+The default screen has one large green Start bubble that gently changes shape. That tap explicitly authorizes the readiness transition: the button disappears, a local voice greets the user, and questions are spoken with word-by-word subtitles. Each growing visible line stays centred; completed lines retain their position. Native word boundaries drive subtitles where supported; a timed text fallback keeps the conversation usable when local speech is unavailable. No questionnaire dashboard or structured fields appear during the conversation. A DE/EN switch changes language without clearing facts, including in section review. Language initially follows the browser or `?lang=en` / `?lang=de`.
 
-After speech finishes, the microphone and a simple text field appear. Recording uses on-device recognition only and automatically submits the final transcript once recording ends, either after a pause or a second tap. Cancel, closing the interview, and stale recognition events never submit. Text answers use Send or Enter. The strongest available matching local voice is preferred; voice quality and recognition support depend on the browser and installed OS voices/language packs.
+After speech finishes, the microphone and a simple text field appear. Browser MediaRecorder records audio in memory and submits it to the application's server after a pause or a second tap. WebM/Ogg Opus and Safari MP4 are negotiated according to browser support. The backend decodes and transcribes locally before privacy filtering. Cancel, closing the interview, and stale recording events never submit. Text answers use Send or Enter. The strongest available matching local voice is preferred for playback; recognition no longer needs a browser language pack.
 
 At a section boundary the assistant announces review, then a compact modal shows each question and recorded observations. Continue confirms the section. Checking incorrect answers changes the action to Repeat these steps, which clears and repeats only the selected questions in questionnaire order. The other answers remain intact. When those questions are answered, the same section review appears again. The backend enforces this flow, including stale requests and retries. The final confirmed section offers PDF download and deletion.
 
@@ -25,8 +25,8 @@ The user's requested policy permits de-identified care descriptions to be sent f
 The pipeline is:
 
 ```text
-Typed answer / on-device speech recognition
-    → trusted FastAPI backend
+Typed answer / browser audio recording
+    → trusted FastAPI backend → local speech transcription for recordings
     → local OpenAI Privacy Filter + deterministic pattern masking
     → filtered text and re-filtered previously entered facts
     → OpenAI structured proposal
@@ -34,7 +34,22 @@ Typed answer / on-device speech recognition
     → temporary observations → explicit user review → PDF
 ```
 
-There is no direct Realtime/WebRTC connection or external speech-to-text request: either would send unfiltered audio before text redaction. Browser recognition requires native `SpeechRecognition.processLocally = true`, an installed language pack and an affirmative local availability check. No remote recognition fallback is used. Speech playback selects only voices with `localService === true`. When those capabilities are unavailable, typing remains available. The app does not automatically download browser language packs.
+There is no direct Realtime/WebRTC connection or external speech-to-text request. Raw recordings reach the trusted backend, are decoded/transcribed in RAM, and are discarded after processing. They are not persisted to audio files or application logs. Speech playback selects only voices with `localService === true`. Browsers need microphone permission and a secure page context (HTTPS or localhost). Typing remains available when recording is unsupported. The optional [Cloudflare laptop tunnel](11-laptop-hosting.md) relays traffic including unfiltered audio; it is intended for fictional tests and is a separate third-party transport boundary.
+
+## Server speech recognition
+
+Provision speech dependencies and the multilingual local model once, from the repository root with the backend environment activated:
+
+```powershell
+python -m pip install -r backend/requirements-speech.txt
+python scripts/setup_speech_model.py --directory .models/faster-whisper-base
+```
+
+Copy the printed `SPEECH_MODEL_PATH` line into the untracked `.env` and set `SPEECH_DEVICE=cpu`. The base model is about 145 MB. Its `model.bin`, `config.json` and `tokenizer.json` must be present locally. No missing model or tokenizer is downloaded during a recording request. CPU inference uses int8. Restart the backend after setup. `speech_available` in the configuration endpoint reports installed assets/packages; runtime failures still return a safe error.
+
+The authenticated `POST /api/assessment/{id}/audio-turn` takes an audio body with `Content-Type`, `X-Session-Revision` and `X-Command-Id`. It validates ownership and interview phase before reading the body, limits audio to 8 MiB and 90 seconds, decodes using PyAV from memory, then calls the same privacy-gated conversation adapter as typed answers. Stale/deleted sessions and disconnected requests are rejected before external model calls. Up to four uploads and one decoder/transcriber are admitted concurrently. Retry caches contain hashes and filtered reply text, never recordings or raw transcripts. The app creates no patient audio files; synthetic QA fixtures are separate developer artifacts.
+
+`POST /api/assessment/{id}/language` accepts the usual revision and command ID plus `lang`. It changes only session language, preserves observations and progression, and invalidates older recording revisions. It does not translate original reported statements. New questions, replies and final PDF use the selected language.
 
 If the filter is unavailable, its output is inconsistent, inference fails, or redaction leaves no useful description, the request stops before creating an external API client. The user is asked to rephrase or use the structured form; the active question and stored facts do not advance. Requests never download missing model/tokenizer assets automatically. Invalid request responses omit submitted values.
 
