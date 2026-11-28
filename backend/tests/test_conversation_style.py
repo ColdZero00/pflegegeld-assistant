@@ -309,3 +309,20 @@ def test_legacy_answer_log_setting_cannot_enable_content_persistence(ready, monk
     ready("Ich ziehe mich allein an.", "one")
     files = list((tmp_path / "sessions").glob("*.jsonl"))
     assert not files
+
+
+def test_gibberish_gets_an_honest_did_not_understand_not_thanks_and_a_guess(ready, monkeypatch):
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="clarify", bridge="Thank you for sharing that. It seems she needs clothes placed for her.", facts=Facts()))
+    body = ready("Why is it like this? It's like if we had to put it in front of us.", "one").json()
+    assert body["session"]["question_id"] == "dressing" and body["session"]["clarification_used"]
+    assert "Thank you for sharing" not in body["reply"] and "seems" not in body["reply"]
+    assert any(body["reply"].startswith(option) for option in chat._NOT_UNDERSTOOD["en"])
+
+
+def test_a_guessing_bridge_is_dropped_but_a_clear_partial_answer_is_not_called_not_understood(ready, monkeypatch):
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="clarify", bridge="It sounds like buttons are probably hard.", facts=Facts(physical_help=True)))
+    body = ready("My son helps with buttons.", "one").json()
+    assert "probably" not in body["reply"]
+    assert not any(body["reply"].startswith(option) for option in chat._NOT_UNDERSTOOD["en"])

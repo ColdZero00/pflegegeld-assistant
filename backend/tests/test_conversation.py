@@ -697,7 +697,9 @@ def test_language_polling_and_recreated_conversation_cannot_reset_clarification(
     monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
     monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="clarify", facts=Facts()))
     first = _turn(client, session, headers, current, "It depends.", "first").json()
-    assert "your mother" in first["reply"] and first["reply"] == first["session"]["active_prompt"]["en"]
+    # Nothing understood: an honest "didn't get that" before the fixed follow-up question.
+    assert "your mother" in first["reply"] and first["reply"].endswith(first["session"]["active_prompt"]["en"])
+    assert any(first["reply"].startswith(option) for option in chat._NOT_UNDERSTOOD["en"])
     polled = client.get(f"/api/assessment/{session['id']}", headers=headers).json()
     assert polled["active_prompt"] == first["session"]["active_prompt"]
     changed = client.post(f"/api/assessment/{session['id']}/language", headers=headers,

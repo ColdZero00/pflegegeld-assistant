@@ -114,9 +114,13 @@ LANGUAGE: CONTEXT.lang is the only language of this conversation ("de" = German,
 the user answers in another language or mixes languages.
 SHORT OUTPUT: put into facts only what this answer states. Leave out every field
 you have no value for; never write null, empty strings or empty objects.
+NOT AN ANSWER: if the text does not make sense as an answer to active_prompt
+(garbled or misheard speech, unrelated words, a fragment), do not interpret it:
+use action clarify with no facts and an empty bridge. Never guess a meaning.
 HOW TO TALK: be a kind, patient helper, using everyday words. In German use Sie.
-Optionally put one or two warm statements in bridge, without questions, personal
-details or a list of facts. Vary the wording. Only lead to another topic when it
+Only for a clear answer, optionally put one short warm statement in bridge,
+without questions, interpretations, personal details or a list of facts. For
+clarify, explain and answer_question leave bridge empty. Vary the wording. Only lead to another topic when it
 matches CONTEXT.next_topic_if_complete. The server adds its fixed question.
 For confusion use explain; for a question about what this activity means use
 answer_question. The server explains it simply using CONTEXT.plain_explanation,
@@ -839,6 +843,23 @@ _SAID_UNKNOWN = re.compile(r"weiß\s+(?:ich\s+|es\s+|das\s+)?nicht|keine\s+ahnun
                            r"don'?t\s+know|not\s+sure|no\s+idea|depends|varies", re.IGNORECASE)
 
 
+_GUESSING = re.compile(r"\b(?:seems?|perhaps|maybe|probably|sounds like|common|it looks like|"
+                       r"scheint|vielleicht|wohl|klingt|häufig|anscheinend|offenbar)\b", re.IGNORECASE)
+_NOT_UNDERSTOOD = {
+    "de": ("Entschuldigung, das habe ich nicht ganz verstanden.",
+           "Verzeihung, da bin ich nicht ganz mitgekommen.",
+           "Das habe ich leider nicht richtig verstanden."),
+    "en": ("Sorry, I didn't quite get that.",
+           "Sorry, I didn't quite follow that.",
+           "I'm afraid I didn't catch that properly."),
+}
+
+
+def _not_understood(snapshot: SessionSnapshot) -> str:
+    options = _NOT_UNDERSTOOD["de" if snapshot.lang == "de" else "en"]
+    return options[(snapshot.revision + len(snapshot.answers)) % len(options)]
+
+
 class Conversation:
     """Bounded ephemeral retry cache; only filtered text enters cached results."""
     def __init__(self):
@@ -1066,6 +1087,14 @@ class Conversation:
                 reply = _join(explanation, reply)
         answer = after.answers.get(before.question_id)
         bridge = _skip_bridge(before.lang) if answer and answer.status == "unknown" else result.bridge
+        if after.clarification_used and after.question_id == before.question_id:
+            # Still on the same activity: never "thank you for sharing" + the model's guess at a meaning.
+            nothing = result.action == "clarify" and not result.facts.model_dump(exclude_none=True)
+            if nothing and not after.subject_check and not (bridge or "").startswith(("Sorry", "Entschuldigung")):
+                bridge = _not_understood(before)
+            elif bridge and (len(bridge.split()) > 12 or _GUESSING.search(bridge)):
+                debug_log.note(bridge_dropped="guess_on_clarify")
+                bridge = ""
         if bridge and _TECHNICAL.search(bridge):
             debug_log.note(bridge_dropped="technical_or_recap")
             bridge = ""
