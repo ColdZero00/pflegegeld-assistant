@@ -79,6 +79,9 @@ def _assets() -> tuple[Path, Path]:
 
 def filter_configured() -> bool:
     """Cheap capability check, without importing the model or loading weights."""
+    if settings.privacy_filter == "azure":
+        from .privacy_azure import configured
+        return configured()
     try:
         _assets()
         return find_spec("opf") is not None and find_spec("tiktoken") is not None
@@ -162,16 +165,23 @@ def sanitize_for_external(text: str) -> str:
         # Serialize model construction and inference, not just the model cache.
         # privacy_filter includes privacy_filter_wait (time queued behind other requests).
         with debug_log.step("privacy_filter"):
-            with debug_log.step("privacy_filter_wait"):
-                _lock.acquire()
-            try:
-                detector = _detector()
-                with debug_log.step("privacy_inference"):
-                    result = detector.redact(text)
-                with debug_log.step("privacy_rebuild"):
-                    safe = _rebuild(text, result)
-            finally:
-                _lock.release()
+            if settings.privacy_filter == "azure":
+                from . import privacy_azure
+                if not privacy_azure.configured():
+                    raise PrivacyBlocked()
+                with debug_log.step("privacy_azure"):
+                    safe = privacy_azure.redact_text(text)
+            else:
+                with debug_log.step("privacy_filter_wait"):
+                    _lock.acquire()
+                try:
+                    detector = _detector()
+                    with debug_log.step("privacy_inference"):
+                        result = detector.redact(text)
+                    with debug_log.step("privacy_rebuild"):
+                        safe = _rebuild(text, result)
+                finally:
+                    _lock.release()
     except PrivacyBlocked:
         raise
     except Exception:

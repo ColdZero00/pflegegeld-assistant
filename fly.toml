@@ -1,15 +1,18 @@
-# fly.toml app configuration file generated for dry-snowfall-3713 on 2026-11-29T00:12:05+01:00
+# fly.toml for gehoert.fly.dev (Frankfurt). Deploy: fly deploy
 #
 # See https://docs.fly.io/reference/configuration for information about how to use this file.
 #
 
-app = 'dry-snowfall-3713'
+app = 'gehoert'
 primary_region = 'fra'
 
 [build]
-[[mounts]]
-  source = 'gehoert_data'
-  destination = '/data'
+
+[env]
+  # Privacy filter via Azure AI Language (EU region): no 2.7 GB model, so a 1 GB machine is enough.
+  # Secrets needed: AZURE_LANGUAGE_ENDPOINT, AZURE_LANGUAGE_KEY (plus the OpenAI/ElevenLabs keys).
+  PRIVACY_FILTER = 'azure'
+  AZURE_LANGUAGE_LANG = 'de'
 
 [http_service]
   internal_port = 8080
@@ -23,5 +26,5 @@ primary_region = 'fra'
     soft_limit = 20
 
 [[vm]]
-  size = 'shared-cpu-2x'
-  memory = '4gb'
+  size = 'shared-cpu-1x'
+  memory = '1gb'
