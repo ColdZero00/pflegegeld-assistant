@@ -278,8 +278,10 @@ export default function AssessmentApp({ developer = false, onSession }: {
     speech.unlock(); setError(""); setIdle(false); speech.stop();
     // Durations start when the person begins speaking: recorded_ms is their answer.
     new Interaction("audio_answer");
+    // A silent recording is answered locally, like the server's "no speech" (nothing is uploaded).
+    const onSilent = () => void handleError(new AssessmentError(422, "No speech was found.", null, null, "no_speech"));
     void recorder.start((audio) => void submitAudio(audio, recordingSession),
-      auto ? { idleMs: 25000, onIdle: () => setIdle(true) } : {});
+      auto ? { idleMs: 25000, onIdle: () => setIdle(true), onSilent } : { onSilent });
   }
   function rememberInput(mode: "voice" | "text") {
     setInputMode(mode); setIdle(false);

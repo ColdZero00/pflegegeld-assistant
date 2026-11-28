@@ -815,3 +815,21 @@ def test_missing_provider_tool_call_also_uses_the_bounded_fsm(interview, monkeyp
         assert response.status_code == 200
         current = response.json()["session"]
     assert current["question_id"] == "body_care" and current["answers"]["dressing"]["status"] == "unknown"
+
+
+@pytest.mark.parametrize("text", ["I'm sorry.", "Ich danke Ihnen.", "Untertitel im Auftrag des ZDF, 2017", "Ich bin gleich wieder da."])
+def test_sentences_with_i_are_not_read_as_about_me(interview, monkeypatch, text):
+    """Speech recognition invents such sentences for silence; they must not choose the person."""
+    client, session, headers = interview
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Opening text must stay local"))
+    body = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                       json={"revision": 0, "command_id": "ghost", "text": text}).json()
+    assert body["session"]["phase"] == "awaiting_ready" and body["session"]["subject"] is None
+
+
+@pytest.mark.parametrize("text", ["Ich.", "I am", "It's me", "Ja, ich."])
+def test_i_alone_still_means_about_me(interview, text):
+    client, session, headers = interview
+    body = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                       json={"revision": 0, "command_id": "me", "text": text}).json()
+    assert body["session"]["subject"] == {"kind": "self", "relation": None}

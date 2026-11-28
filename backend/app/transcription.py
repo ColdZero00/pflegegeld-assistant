@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from importlib.util import find_spec
 from io import BytesIO
+import re
 from pathlib import Path
 from threading import Lock, RLock
 import threading
@@ -140,6 +141,48 @@ _EXTENSIONS = {"audio/webm": "webm", "audio/mp4": "mp4", "audio/ogg": "ogg", "au
                "audio/x-wav": "wav", "audio/mpeg": "mp3"}
 
 
+# Whisper-family models (local and OpenAI) invent text for silence or noise,
+# typically subtitle credits and video outros. Such a transcript is no answer.
+MIN_SPEECH_SECONDS = 0.3
+_GHOST = re.compile(r"untertitel|amara\.org|copyright|\bzdf\b|\bwdr\b|\bswr\b|www\.|"
+                    r"thanks? (you )?for watching|please subscribe|subscribe to|see you next time|"
+                    r"danke f(ü|ue)r'?s zuschauen|danke f(ü|ue)rs zuschauen|bis zum n(ä|ae)chsten mal", re.I)
+
+
+def _ghost(text: str) -> bool:
+    return len(text.split()) <= 14 and bool(_GHOST.search(text))
+
+
+def _speech_seconds(waveform) -> float | None:
+    """Seconds of voice in the recording (Silero VAD from faster-whisper, else frame energy); None if unknown."""
+    try:
+        import numpy as np
+        audio = np.asarray(waveform, dtype=np.float32)
+        if not audio.size:
+            return 0.0
+        try:
+            from faster_whisper.vad import VadOptions, get_speech_timestamps
+        except ImportError:
+            frame = SAMPLE_RATE * 30 // 1000
+            usable = audio[: max(frame, len(audio) // frame * frame)]
+            if usable.size < frame:
+                usable = np.pad(usable, (0, frame - usable.size))
+            rms = np.sqrt((usable.reshape(-1, frame) ** 2).mean(axis=1))
+            return float((rms > 0.01).sum() * frame / SAMPLE_RATE)
+        stamps = get_speech_timestamps(audio, VadOptions(min_speech_duration_ms=150))
+        return sum(item["end"] - item["start"] for item in stamps) / SAMPLE_RATE
+    except Exception:
+        return None
+
+
+def _require_speech(waveform):
+    seconds = _speech_seconds(waveform)
+    if seconds is not None:
+        debug_log.note(speech_seconds=round(seconds, 2))
+        if seconds < MIN_SPEECH_SECONDS:
+            raise AssessmentError(422, "No speech was found. Please record your answer again.", "no_speech")
+
+
 def _transcribe_openai(data: bytes, lang: str, media_type: str) -> str:
     import httpx
     if not settings.openai_api_key.strip():
@@ -166,7 +209,23 @@ def transcribe_audio(data: bytes, lang: str, media_type: str = "audio/webm") -> 
     if settings.stt == "openai":
         if not data or len(data) > getattr(settings, "speech_max_bytes", 8 * 1024 * 1024):
             raise AssessmentError(413 if data else 422, "Please record a shorter answer or type it instead.", "too_long" if data else "no_speech")
-        return _transcribe_openai(data, lang, media_type)
+        # A silent recording is rejected before it is sent anywhere. Without the
+        # optional local decoder (speech extra), the transcript checks still apply.
+        try:
+            with debug_log.step("asr_decode"):
+                waveform = _decode(data)
+        except ImportError:
+            waveform = None
+        except AssessmentError as error:
+            if error.reason == "no_speech":
+                raise
+            waveform = None  # Let the service judge formats the local decoder rejects.
+        if waveform is not None:
+            _require_speech(waveform)
+        text = _transcribe_openai(data, lang, media_type)
+        if _ghost(text):
+            raise AssessmentError(422, "No speech was found. Please record your answer again.", "no_speech")
+        return text
     return _transcribe_local(data, lang)
 
 
@@ -182,6 +241,7 @@ def _transcribe_local(data: bytes, lang: str) -> str:
         with debug_log.step("asr_decode"):
             waveform = _decode(data)
         debug_log.note(audio_seconds=round(len(waveform) / SAMPLE_RATE, 2))
+        _require_speech(waveform)  # silence never reaches the model, which would invent text
         model = _get_model()
         # faster-whisper decodes lazily: most of the work happens while iterating.
         inference = debug_log.Timer("asr_inference")
@@ -192,7 +252,11 @@ def _transcribe_local(data: bytes, lang: str) -> str:
         heard = False
         for segment in segments:
             heard = True
-            if getattr(segment, "no_speech_prob", 0) > 0.8:
+            no_speech = getattr(segment, "no_speech_prob", 0)
+            # Whisper's own silence rule (likely no speech and low confidence), and
+            # highly repetitive text, which is how hallucinations usually look.
+            if no_speech > 0.8 or (no_speech > 0.6 and getattr(segment, "avg_logprob", 0) < -1.0) \
+                    or getattr(segment, "compression_ratio", 0) > 2.4:
                 continue
             part = segment.text.strip()
             total += len(part) + 1
@@ -202,6 +266,8 @@ def _transcribe_local(data: bytes, lang: str) -> str:
                 parts.append(part)
         inference.stop()
         text = " ".join(parts).strip()
+        if _ghost(text):
+            text = ""
         if not text:
             # Voice activity was detected but nothing usable was recognised:
             # mumbling or noise, rather than silence or a muted microphone.

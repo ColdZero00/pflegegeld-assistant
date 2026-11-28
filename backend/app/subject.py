@@ -65,7 +65,11 @@ _KEYWORDS = sorted(((keyword, key) for key, relation in RELATIONS.items() for ke
 _NOT_SELF = ("not about me", "not for me", "not me", "not myself", "nicht über mich", "nicht für mich",
              "nicht um mich", "nicht ich", "nicht mich")
 _SELF = ("me", "myself", "mine", "my own", "mich", "mir", "mich selbst", "ich selbst", "meiner selbst", "selber")
-_WEAK_SELF = ("i", "i'm", "im", "ich")
+# "I"/"ich" alone count only as the whole answer ("Ich.", "It's me"): inside a
+# sentence they say nothing about whom ("I'm sorry", "Ich danke Ihnen"), and
+# German "im" is a preposition. Speech recognition invents such sentences for silence.
+_WEAK_SELF = ("i", "i'm", "ich", "i am", "ich bin es", "ich bin's", "ich bins", "that's me", "that is me")
+_FILLERS = ("um", "uh", "erm", "hm", "hmm", "well", "yes", "yeah", "ja", "äh", "ähm", "also", "please", "bitte", "of course")
 _OTHER = ("someone else", "somebody else", "someone", "somebody", "another person", "other person", "a relative",
           "relative", "family member", "jemand", "jemanden", "jemandem", "jemand anderen", "jemand anderes",
           "andere person", "anderen person", "angehörige", "angehörigen", "angehöriger", "betreute person")
@@ -117,7 +121,12 @@ def classify(text: str) -> SubjectAnswer:
         return SubjectAnswer("mixed", relation)
     if other:
         return SubjectAnswer("other", relation)
-    if strong_self or _has(padded, _WEAK_SELF):
+    words = padded.split()
+    while words and words[0] in _FILLERS:
+        words.pop(0)
+    while words and words[-1] in _FILLERS:
+        words.pop()
+    if strong_self or " ".join(words) in _WEAK_SELF:
         return SubjectAnswer("self")
     if _has(padded, _NO):
         return SubjectAnswer("no")

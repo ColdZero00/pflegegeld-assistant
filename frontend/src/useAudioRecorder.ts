@@ -9,6 +9,9 @@ interface Capture {
   timing?: Interaction | null;
   stoppedAt?: number;
   lastSpeechAt?: number;
+  /** Loudest level measured and how many measurements were taken (Web Audio running). */
+  maxRms?: number;
+  levelSamples?: number;
   recorder: MediaRecorder;
   stream: MediaStream;
   chunks: Blob[];
@@ -29,6 +32,9 @@ function release(capture: Capture) {
 
 /** Pause after speech that ends and sends the answer (was 1.8 s). */
 const SILENCE_MS = 1200;
+// Far below speech (0.018): only an empty room or a muted microphone stays under it.
+// Such a recording is not uploaded, because speech recognition invents text for silence.
+const SILENT_RMS = 0.006;
 
 /** Record locally into RAM, then upload only to the application's own backend. */
 export function useAudioRecorder() {
@@ -70,8 +76,10 @@ export function useAudioRecorder() {
     catch { cancel(); setError("failed"); }
   }, [cancel]);
 
-  /** `idleMs`: stop quietly (nothing is sent) when no speech starts within this time; `onIdle` is then called. */
-  const start = useCallback(async (onComplete: (blob: Blob) => void, options: { idleMs?: number; onIdle?: () => void } = {}) => {
+  /** `idleMs`: stop quietly (nothing is sent) when no speech starts within this time; `onIdle` is then called.
+   *  `onSilent`: called instead of `onComplete` when the measured level shows the recording is silent. */
+  const start = useCallback(async (onComplete: (blob: Blob) => void,
+    options: { idleMs?: number; onIdle?: () => void; onSilent?: () => void } = {}) => {
     cancel(); setError("");
     if (!available) { setError("unsupported"); return; }
     const current = generation.current;
@@ -121,6 +129,12 @@ export function useAudioRecorder() {
           counts: { audio_bytes: blob.size }, durations: { stop_to_blob_ms: capture.stoppedAt ? timingNow() - capture.stoppedAt : 0 } });
         capture.chunks = [];
         if (!blob.size) { setError("empty"); return; }
+        // Trust the level only when it was really measured (Web Audio running, several samples).
+        if (options.onSilent && (capture.levelSamples ?? 0) >= 5 && (capture.maxRms ?? 1) < SILENT_RMS) {
+          logEvent({ type: "speech", name: "recording_silent", interaction_id: timing?.id,
+            counts: { audio_bytes: blob.size, max_level_permille: Math.round((capture.maxRms ?? 0) * 1000) } });
+          options.onSilent(); return;
+        }
         try { onComplete(blob); } catch { setError("failed"); }
       };
       // A timeslice bounds the chunk retained before enforcing the byte limit.
@@ -151,6 +165,10 @@ export function useAudioRecorder() {
             if (current !== generation.current || capture.done || recorder.state !== "recording") return;
             analyser.getFloatTimeDomainData(data);
             const rms = Math.sqrt(data.reduce((sum, sample) => sum + sample * sample, 0) / data.length);
+            if (context.state === "running") {
+              capture.levelSamples = (capture.levelSamples ?? 0) + 1;
+              capture.maxRms = Math.max(capture.maxRms ?? 0, rms);
+            }
             if (rms >= 0.018) {
               if (!lastSpeech) { timing?.mark("speech_detected"); logEvent({ type: "speech", name: "speech_detected", interaction_id: timing?.id }); }
               lastSpeech = Date.now();

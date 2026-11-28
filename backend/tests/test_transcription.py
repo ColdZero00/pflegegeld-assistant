@@ -404,3 +404,84 @@ def test_chunked_body_limit_is_enforced_without_content_length(client, monkeypat
             await route.audio_turn(snapshot["id"], request, token, Response())
         assert error.value.status_code == 413
     asyncio.run(invoke())
+
+
+# ---- Silent recordings never become an answer ------------------------------------------
+# Whisper-family models invent text for silence ("I'm sorry.", subtitle credits), which the
+# opening question could otherwise read as "About me".
+
+def _local(monkeypatch, segments, speech_seconds=1.0):
+    monkeypatch.setattr(speech, "_checkpoint", lambda: Path("synthetic-local-model"))
+    monkeypatch.setattr(speech, "_decode", lambda _: [0.0] * 16000)
+    monkeypatch.setattr(speech, "_speech_seconds", lambda _: speech_seconds)
+    model_calls = []
+
+    def transcribe(*_, **__):
+        model_calls.append(1)
+        return iter(segments), None
+
+    monkeypatch.setattr(speech, "_get_model", lambda: SimpleNamespace(transcribe=transcribe))
+    return model_calls
+
+
+def test_silent_recording_is_rejected_before_the_model_runs(monkeypatch):
+    calls = _local(monkeypatch, [SimpleNamespace(text="I'm sorry.", no_speech_prob=0.1)], speech_seconds=0.05)
+    with pytest.raises(AssessmentError) as error:
+        speech.transcribe_audio(b"synthetic", "en")
+    assert error.value.reason == "no_speech" and calls == []
+
+
+def test_unknown_voice_level_never_blocks_a_real_answer(monkeypatch):
+    _local(monkeypatch, [SimpleNamespace(text="About my mother.", no_speech_prob=0.1)], speech_seconds=None)
+    assert speech.transcribe_audio(b"synthetic", "en") == "About my mother."
+
+
+@pytest.mark.parametrize("segment", [
+    SimpleNamespace(text="Untertitel im Auftrag des ZDF, 2017", no_speech_prob=0.2, avg_logprob=-0.3),
+    SimpleNamespace(text="Thanks for watching!", no_speech_prob=0.1, avg_logprob=-0.2),
+    SimpleNamespace(text="I'm sorry.", no_speech_prob=0.7, avg_logprob=-1.4),          # Whisper's silence rule
+    SimpleNamespace(text="me me me me me me me me", no_speech_prob=0.1, compression_ratio=3.1),  # repetition
+])
+def test_invented_transcripts_are_not_answers(monkeypatch, segment):
+    _local(monkeypatch, [segment])
+    with pytest.raises(AssessmentError) as error:
+        speech.transcribe_audio(b"synthetic", "de")
+    assert error.value.status_code == 422 and error.value.reason in {"no_speech", "not_understood"}
+
+
+def test_openai_transcription_skips_silence_and_invented_text(monkeypatch):
+    monkeypatch.setattr(settings, "openai_api_key", "synthetic-test-key")
+    monkeypatch.setattr(settings, "ai_profile", "api")
+    assert settings.stt == "openai"
+    sent = []
+    monkeypatch.setattr(speech, "_transcribe_openai", lambda *args: sent.append(args) or "Untertitel im Auftrag des ZDF")
+    monkeypatch.setattr(speech, "_decode", lambda _: [0.0] * 16000)
+    monkeypatch.setattr(speech, "_speech_seconds", lambda _: 0.0)
+    with pytest.raises(AssessmentError) as error:
+        speech.transcribe_audio(b"synthetic", "de")
+    assert error.value.reason == "no_speech" and sent == []  # never sent to the provider
+    # Without the optional decoder the provider is still used, and its ghost text is rejected.
+    def missing(_):
+        raise ImportError("av")
+    monkeypatch.setattr(speech, "_decode", missing)
+    sent.clear()
+    with pytest.raises(AssessmentError):
+        speech.transcribe_audio(b"synthetic", "de")
+    assert len(sent) == 1
+    assert speech._ghost("Untertitel im Auftrag des ZDF für funk, 2017") and speech._ghost("Thank you for watching.")
+    assert not speech._ghost("Meine Tochter hilft mir beim Duschen.") and not speech._ghost("Thank you.")
+
+
+def test_energy_fallback_measures_voice(monkeypatch):
+    numpy = pytest.importorskip("numpy")
+    real_import = builtins.__import__
+
+    def no_vad(name, *args, **kwargs):
+        if name.startswith("faster_whisper"):
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_vad)
+    assert speech._speech_seconds(numpy.zeros(16000, dtype=numpy.float32)) == 0.0
+    tone = (0.2 * numpy.sin(numpy.linspace(0, 2000 * numpy.pi, 16000))).astype(numpy.float32)
+    assert speech._speech_seconds(tone) > 0.9
