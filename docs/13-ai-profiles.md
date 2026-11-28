@@ -100,3 +100,26 @@ Ollama uses the NVIDIA GPU automatically. Whisper and the Privacy Filter run on 
 - **The local chat model is untested on real hardware.** The automated tests check the request format against Ollama's OpenAI-compatible API, but not answer quality. Try 3-4 interviews in German before the pitch. If Qwen often fails to fill the structured answer, try `qwen3:14b` or switch chat back to `openai`.
 - **Piper and OpenAI voices use approximate caption timing.** Only ElevenLabs gives exact per-letter timing.
 - **No live switching in the UI** (team decision): you restart the server with another profile.
+
+## Switching the model on the website (testing only)
+
+Open the site with `?debug=1` before the `#`, for example
+`https://….trycloudflare.com/?debug=1#invite=…`. The debug panel at the bottom left then shows:
+
+- **Model:** OpenAI, Claude or local (Ollama), plus the model name. Suggestions are listed and any
+  name can be typed. For local, the list shows the models installed in Ollama.
+- **Voice:** ElevenLabs, OpenAI voice, Piper (local) or browser voice.
+- **Apply:** switches for the whole server from the next answer, until the server restarts. `.env` is not changed.
+- **New conversation:** reloads the page, so a new conversation starts with the new voice too.
+
+Providers without a key are marked "(no key)". Switching to OpenAI or Claude still runs the local
+privacy filter before anything leaves the laptop. The endpoint is `GET/POST /api/debug/models`
+(`backend/app/model_switch.py`). It sits behind the invitation like every other API route.
+Turn it off with `MODEL_SWITCH=false`.
+
+### Using Claude
+
+The app needs an Anthropic **API key**; a claude.ai subscription can't be used. Create the key at
+console.anthropic.com under API Keys, then put it in `.env` as `ANTHROPIC_API_KEY=`. Either pick
+Claude in the debug panel, or set `CHAT_PROVIDER=anthropic` (model: `ANTHROPIC_CHAT_MODEL`,
+default `claude-sonnet-5-5`).

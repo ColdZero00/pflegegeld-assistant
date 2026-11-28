@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { recentEvents, subscribe, type ClientEvent } from "./debugLog";
+import { ModelSwitch } from "./ModelSwitch";
 
 const seconds = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
 
@@ -20,6 +21,7 @@ export function DebugPanel() {
   useEffect(() => subscribe(() => setEvents(recentEvents())), []);
   const shown = events.filter((event) => event.name !== "session").slice(-14).reverse();
   return <aside className="voice-debug" aria-label="Timing log">
+    <ModelSwitch />
     <button type="button" onClick={() => setOpen(!open)}>{open ? "Hide timings" : "Timings"}</button>
     {open && <ol>{shown.map((event, index) => <li key={`${event.at_ms}-${index}`} className={event.type === "failure" || (event.status ?? 0) >= 400 || event.outcome === "network_error" ? "bad" : ""}>
       <b>{event.type === "interaction" ? "▶ " : ""}{event.name}</b> {describe(event)}

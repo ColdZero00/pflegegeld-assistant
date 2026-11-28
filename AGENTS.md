@@ -27,6 +27,7 @@ A voice/text assistant that helps Austrian families prepare for the Pflegegeld (
 | Report layout | `assessment_report.py` | Check visually with `scripts/render_sample_report.py` |
 | Reply latency, prepared speech | `speech_cache.py`, `synthesis_api.py` (`prefetch_reply`, `prewarm`), `conversation.py` (`prompts_for`, `_BROWSER_PHRASES`) | `docs/18-faster-replies.md`; keep `_BROWSER_PHRASES` in step with `voiceCopy.ts` |
 | Tone, explanations, model failures | `conversation.py` (`INSTRUCTIONS`, `_PLAIN`, `_FOLLOW_UPS`, `_spoken_reply`, `propose`); `assessment.py` (`interview_turn`, one clarification per activity) | `docs/19-conversation-style.md`; user-facing errors never mention servers, APIs or providers |
+| Switch chat model / voice at runtime (debug) | `model_switch.py`, `frontend/src/ModelSwitch.tsx` (inside `DebugPanel`, `?debug=1`) | `docs/13-ai-profiles.md`; never writes `.env`; `MODEL_SWITCH=false` turns it off |
 
 ## Working rules
 

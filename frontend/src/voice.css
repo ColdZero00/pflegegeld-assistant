@@ -82,6 +82,10 @@
 .voice-debug li { padding:2px 0; border-bottom:1px solid #eef2ea; overflow-wrap:anywhere; }
 .voice-debug li.bad { color:#9a4837; }
 .voice-debug small { color:var(--voice-muted); }
+.model-switch { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-bottom:6px; padding:7px 9px; background:#fffefaf2; border:1px solid #dce4d7; border-radius:10px; box-shadow:0 6px 25px #23473e18; }
+.model-switch select, .model-switch input { font:inherit; border:1px solid #dce4d7; border-radius:7px; padding:2px 5px; background:#fff; color:#23473e; }
+.model-switch input { width:150px; }
+.model-switch small { flex-basis:100%; }
 
 /* Liquid glass waiting indicator (GlassOrb.tsx) */
 .glass-orb-wrap { display:flex; flex-direction:column; align-items:center; margin-top:34px; opacity:0; animation:glass-appear .5s ease .25s forwards; }

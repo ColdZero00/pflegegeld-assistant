@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     chat_provider: Literal["", "openai", "anthropic", "local"] = ""
     stt_provider: Literal["", "openai", "local"] = ""
     tts_provider: Literal["", "elevenlabs", "openai", "piper", "browser"] = ""
-    anthropic_chat_model: str = "claude-sonnet-4-5"
+    anthropic_chat_model: str = "claude-sonnet-5-5"
     local_llm_base_url: str = "http://127.0.0.1:11434/v1"
     local_llm_model: str = "qwen3:8b"
     local_llm_timeout_seconds: int = Field(default=120, ge=5, le=600)
@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     # Conversation style (docs/19-conversation-style.md). warm_replies keeps the model's
     # short empathetic sentence before every question; false = fixed questions only (fastest).
     warm_replies: bool = True
+    # Model and voice switch in the debug panel (?debug=1); see app/model_switch.py.
+    model_switch: bool = True
     # The session FSM fixes the limit at one clarification for the whole activity.
     # Higher = more varied, natural wording. Applied to OpenAI and local models.
     chat_temperature: float = Field(default=0.7, ge=0, le=1.5)
