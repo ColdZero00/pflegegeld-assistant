@@ -25,7 +25,7 @@ export const voiceCopy = {
     reviewIntro: "Ich habe alles auf den Karten notiert. Wenn etwas nicht stimmt, tippen Sie bei der Karte auf Bearbeiten. Sonst geht es gleich weiter.",
     review: "Stimmt das so?", reviewHint: "Markieren Sie, was wir noch einmal besprechen sollen.", continue: "Weiter", repeat: "Diese Schritte wiederholen",
     complete: "Vielen Dank. Beide Abschnitte sind bestätigt. Ihr Bericht steht jetzt zum Herunterladen bereit.",
-    done: "Ihr Bericht ist bereit.", download: "PDF herunterladen", finish: "Beenden", close: "Gespräch beenden",
+    done: "Ihr Bericht ist bereit.", download: "PDF herunterladen", finish: "Beenden", restart: "Neu beginnen",
     expired: "Die Sitzung ist abgelaufen. Bitte beginnen Sie erneut.", unavailable: "Der Assistent ist gerade leider nicht erreichbar. Bitte versuchen Sie es in ein paar Minuten noch einmal.",
     failures: {
       not_understood: "Entschuldigung, ich habe Sie nicht verstanden. Könnten Sie das bitte wiederholen?",
@@ -77,7 +77,7 @@ export const voiceCopy = {
     reviewIntro: "I've noted everything on the cards. If something isn't right, tap Edit on that card. Otherwise we'll carry on in a moment.",
     review: "Does this look right?", reviewHint: "Select anything we should talk through again.", continue: "Continue", repeat: "Repeat these steps",
     complete: "Thank you. Both sections are confirmed. Your report is ready to download.",
-    done: "Your report is ready.", download: "Download PDF", finish: "Finish", close: "End conversation",
+    done: "Your report is ready.", download: "Download PDF", finish: "Finish", restart: "Start again",
     expired: "This session has expired. Please start again.", unavailable: "The assistant isn't available right now, sorry. Please try again in a few minutes.",
     failures: {
       not_understood: "Sorry, I didn't get you. Could you please repeat?",

@@ -62,6 +62,18 @@ as unknown and move on (`POST /api/assessment/{id}/skip` with `kind` `skip` or `
   (folds itself after Apply), a progress tab per question (status, ability, frequency, missing items,
   clarification used), and the timings. All of them can be folded.
 
+The round arrow in the header ends and deletes the current session and returns to Start.
+Its accessible label is “Start again” / “Neu beginnen”.
+
+In keyboard mode the field stays editable while the assistant thinks or speaks. Sending waits
+until the current turn finishes. Incoming replies preserve any new draft; a draft remains visible
+at section review and pauses the automatic countdown. Continue can still be clicked explicitly.
+
+Pressing the microphone's Stop button submits the recording and switches to keyboard mode,
+which is remembered until “Speak instead” is chosen. It does not cancel the recording or reopen
+the microphone after the reply. Automatic stops after silence or the recording time limit keep
+voice mode, so listening can resume normally after the assistant speaks.
+
 ## Content-free diagnostics
 
 Spoken answers reserve their own chat bubble immediately after recording, before a waiting
