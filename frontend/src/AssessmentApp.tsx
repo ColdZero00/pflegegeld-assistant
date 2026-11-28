@@ -45,6 +45,13 @@ export default function AssessmentApp({ developer = false }: { developer?: boole
   const reviewRef = useRef<HTMLDialogElement | null>(null);
   const upload = useRef<AbortController | null>(null);
   const switchedLanguage = useRef(false);
+  // Microphone first: after each assistant turn the microphone opens by itself.
+  // "Type instead" switches to the keyboard for the rest of the conversation (remembered).
+  const [inputMode, setInputMode] = useState<"voice" | "text">(() => {
+    try { return window.localStorage.getItem("pflegegeld-input") === "text" ? "text" : "voice"; } catch { return "voice"; }
+  });
+  const [idle, setIdle] = useState(false);
+  const autoListened = useRef("");
 
   const accept = useCallback((next: AssessmentSession) => {
     if (access.current?.id !== next.id || (canonical.current && canonical.current.revision > next.revision)) return;
@@ -217,6 +224,21 @@ export default function AssessmentApp({ developer = false }: { developer?: boole
     } catch (cause) { if (access.current?.id === current.id && operation.current === work) await handleError(cause); }
     finally { if (operation.current === work) { pending.current = false; setBusy(false); } }
   }
+  function startListening(auto: boolean) {
+    const recordingSession = canonical.current;
+    if (!recordingSession) return;
+    speech.unlock(); setError(""); setIdle(false); speech.stop();
+    // Durations start when the person begins speaking: recorded_ms is their answer.
+    new Interaction("audio_answer");
+    void recorder.start((audio) => void submitAudio(audio, recordingSession),
+      auto ? { idleMs: 25000, onIdle: () => setIdle(true) } : {});
+  }
+  function chooseInput(mode: "voice" | "text") {
+    setInputMode(mode); setIdle(false);
+    try { window.localStorage.setItem("pflegegeld-input", mode); } catch { /* Not stored; this page still remembers it. */ }
+    if (mode === "text") recorder.cancel();
+    else autoListened.current = "";
+  }
   async function skip(kind: "skip" | "dont_know") {
     const current = access.current, snapshot = canonical.current;
     if (!current || !snapshot || snapshot.phase !== "interview" || pending.current) return;
@@ -301,6 +323,15 @@ export default function AssessmentApp({ developer = false }: { developer?: boole
   const section = session?.sections.find((s) => s.id === session.section_id);
   const answeringPhase = session?.phase === "interview" || session?.phase === "awaiting_ready";
   const canAnswer = answeringPhase && !busy && !reading;
+  const voiceReady = inputMode === "voice" && recorder.available && serverSpeech;
+  useEffect(() => {
+    // Open the microphone once per assistant turn, as soon as the assistant has finished speaking.
+    const key = `${session?.id}:${session?.revision}:${line}`;
+    if (!canAnswer || !voiceReady || idle || recorder.recording || recorder.starting || autoListened.current === key) return;
+    if (recorder.error === "permission") { chooseInput("text"); return; }
+    autoListened.current = key;
+    startListening(true);
+  });
   return <main className="voice-app">
     {!reviewOpen && <nav className="voice-language" aria-label={lang === "de" ? "Sprache" : "Language"}>
       {(["de", "en"] as const).map((option) => <button key={option} aria-pressed={lang === option}
@@ -334,29 +365,26 @@ export default function AssessmentApp({ developer = false }: { developer?: boole
         </p>}
       </section>
       {answeringPhase && (canAnswer || recorder.recording) && <section className="voice-composer" aria-label={t.placeholder}>
-        <button className={`voice-mic ${recorder.recording ? "recording" : ""}`} aria-label={recorder.recording ? t.stop : t.mic} title={recorder.recording ? t.stop : t.mic}
+        {inputMode === "voice" && <button className={`voice-mic ${recorder.recording ? "recording" : ""}`} aria-label={recorder.recording ? t.stop : t.mic} title={recorder.recording ? t.stop : t.mic}
           disabled={!canAnswer || !recorder.available || !serverSpeech || recorder.starting} onClick={() => {
             if (recorder.recording) recorder.finish();
-            else {
-              speech.unlock();
-              const recordingSession = canonical.current;
-              setError(""); speech.stop();
-              // Durations start when the person begins speaking: recorded_ms is their answer.
-              new Interaction("audio_answer");
-              if (recordingSession) void recorder.start((audio) => void submitAudio(audio, recordingSession));
-            }
-          }}><MicIcon stop={recorder.recording} /></button>
+            else startListening(false);
+          }}><MicIcon stop={recorder.recording} /></button>}
         {/* Who the interview is about: tap instead of speaking, at the start and when the assistant asks again. */}
         {((session?.phase === "awaiting_ready" && !session.subject) || session?.subject_check) && !recorder.recording &&
           <div className="voice-choices">
             <button type="button" disabled={!canAnswer} onClick={() => void submit(t.aboutMeText)}>{t.aboutMe}</button>
             <button type="button" disabled={!canAnswer} onClick={() => void submit(t.aboutOtherText)}>{t.aboutOther}</button>
           </div>}
-        <p className="voice-input-hint">{recorder.recording ? t.listening : recorder.starting ? t.recordingStarting : !serverSpeech ? t.serverSpeechUnavailable : recorder.availabilityReason === "secure" ? t.recordingSecure : !recorder.available ? t.recordingUnsupported : t.recordingHint}</p>
-        <form className="voice-text-form" onSubmit={(event) => { event.preventDefault(); void submit(text); }}>
+        {inputMode === "voice" && <p className="voice-input-hint">{recorder.recording ? t.listeningAuto : recorder.starting ? t.recordingStarting : !serverSpeech ? t.serverSpeechUnavailable : recorder.availabilityReason === "secure" ? t.recordingSecure : !recorder.available ? t.recordingUnsupported : idle ? t.idleHint : t.recordingHint}</p>}
+        {(inputMode === "text" || !recorder.available || !serverSpeech) && <form className="voice-text-form" onSubmit={(event) => { event.preventDefault(); void submit(text); }}>
           <input type="text" aria-label={t.placeholder} placeholder={t.placeholder} maxLength={4000} value={text} disabled={!canAnswer || recorder.recording || recorder.starting} onChange={(event) => setText(event.target.value)} />
           <button type="submit" disabled={!canAnswer || recorder.recording || recorder.starting || !text.trim()} aria-label={t.send}>↑</button>
-        </form>
+        </form>}
+        {recorder.available && serverSpeech && <button type="button" className="voice-input-switch"
+          onClick={() => chooseInput(inputMode === "voice" ? "text" : "voice")}>
+          {inputMode === "voice" ? <>⌨ {t.useKeyboard}</> : <>🎤 {t.useVoice}</>}
+        </button>}
         {recorder.error && <p className="voice-error" role="alert">{recorder.error === "permission" ? t.recordingPermission : recorder.error === "too_large" ? t.recordingTooLarge : recorder.error === "empty" ? t.recordingEmpty : t.recordingFailed}</p>}
       </section>}
       {session?.phase === "completed" && !reading && !busy && <section className="voice-finished">

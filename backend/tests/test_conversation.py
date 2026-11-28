@@ -210,7 +210,7 @@ def test_model_context_names_the_subject_and_follow_ups_use_third_person(intervi
     body = _turn(client, session, headers, snapshot, "She struggles with buttons.", "partial").json()
     assert body["session"]["answers"]["dressing"]["facts"]["source"] == "relative"
     focused = chat.next_observation(chat.SessionSnapshot.model_validate(body["session"]))
-    assert focused["question"] == "How do others help your wife with it – by lending a hand, by reminding, or by simply staying nearby to be safe?"
+    assert focused["question"] == "What exactly does your wife get help with then – is it enough to lay out the clothes or give a reminder, or does someone have to help with putting them on?"
 
 
 def test_privacy_block_never_calls_provider_or_changes_state(interview, monkeypatch):
@@ -270,7 +270,7 @@ def test_partial_answer_clarifies_and_retry_is_idempotent(interview, monkeypatch
     assert body["privacy_redacted"] and "Alice" not in first.text
     assert body["session"]["question_id"] == "dressing"
     assert body["session"]["answers"]["dressing"]["status"] == "partial"
-    assert body["reply"] == "How do others help you with it – by lending a hand, by reminding you, or by simply staying nearby to be safe?"
+    assert body["reply"] == "What exactly does someone help you with then – is it enough to lay out the clothes or remind you, or does someone have to help with putting them on?"
     assert body["session"]["answers"]["dressing"]["facts"]["physical_help"] is None
     retry = client.post(f"/api/assessment/{session['id']}/turn", headers=headers, json=payload)
     assert retry.status_code == 200 and retry.json()["session"]["revision"] == body["session"]["revision"]
@@ -304,8 +304,8 @@ def test_stacked_provider_questions_become_one_missing_observation(interview, mo
     monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="clarify", reply=reply, facts=Facts(ability="partial")))
     result = chat.conversation.turn(current.id, created.access_token, chat.TurnRequest(
         revision=current.revision, command_id="one-detail", text="Some help is needed."))
-    expected = ("Wie hilft man Ihnen dabei – packt jemand mit an, erinnert Sie jemand, oder ist einfach jemand zur Sicherheit in der Nähe?"
-                if lang == "de" else "How do others help you with it – by lending a hand, by reminding you, or by simply staying nearby to be safe?")
+    expected = ("Wobei genau hilft Ihnen dann jemand – reicht es, die Kleidung herzurichten oder Sie zu erinnern, oder muss jemand beim Anziehen selbst mit anpacken?"
+                if lang == "de" else "What exactly does someone help you with then – is it enough to lay out the clothes or remind you, or does someone have to help with putting them on?")
     assert result.reply == expected and result.reply.count("?") == 1
     assert result.session.answers["dressing"].facts.ability == "partial"
     assert result.session.answers["dressing"].facts.physical_help is None
@@ -559,7 +559,7 @@ def test_rejected_model_facts_ask_once_then_advance_as_unknown(interview, monkey
                          json={"revision": current["revision"], "command_id": "contradiction", "text": "She does it alone but I help."})
     assert result.status_code == 200
     body = result.json()
-    assert body["reply"] == chat._FOLLOW_UPS["ability"][int(lang == "en")]
+    assert body["reply"] == chat._STORY["dressing"]["ability"][int(lang == "en")]
     assert body["session"]["clarification_used"] is True
     assert body["session"]["answers"]["dressing"]["facts"]["ability"] is None
     assert body["session"]["revision"] == current["revision"] + 1

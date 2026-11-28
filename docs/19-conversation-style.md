@@ -70,3 +70,26 @@ transcript), the reply, the next question, the recorded facts, the model in use 
 The files contain personal data: they stay on the laptop, are ignored by Git, and are meant for test
 sessions. `SESSION_LOG=false` turns the log off. Read one with, for example:
 `python -c "import json,sys;[print(json.loads(l).get('asked'),'->',json.loads(l).get('answer')) for l in open(sys.argv[1],encoding='utf-8')]" logs/sessions/<file>.jsonl`
+
+## Follow-up questions invite a story
+
+The clarification for "how well does it work" and "what kind of help" is specific to each activity
+(`_STORY` in `conversation.py`). It asks the person to tell how it goes and gives concrete examples
+that matter for the assessment, for example "Brauchen Sie zum Beispiel Hilfe beim Einsteigen in die
+Dusche oder beim Waschen der Beine und Füße?". It never offers "allein / ein bisschen / viel Hilfe"
+as choices. The model is told to judge help like an assessor: help with one minor part (drying the
+back after showering) is partial with a note, never dependent; help out of habit is not a care need.
+
+## One language per conversation
+
+The model is told to write only in the session language. In addition, the server checks the warm
+sentence with a simple word test (`_in_language`) and drops it if it is in the other language; the
+fixed question is always in the right language. Timing note: `bridge_dropped=wrong_language`.
+
+## Microphone first
+
+After the start button, answers are spoken by default: as soon as the assistant finishes speaking, the
+microphone opens and a short pause sends the answer. If nobody speaks for 25 seconds, the microphone
+closes quietly and a tap on it starts again. "Lieber schreiben / Type instead" switches to the keyboard
+for the rest of the conversation (remembered in the browser), and "Lieber sprechen / Speak instead" switches back.
+Without microphone permission the page switches to the keyboard by itself.

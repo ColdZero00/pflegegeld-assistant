@@ -219,3 +219,23 @@ def test_session_log_records_question_and_exact_answer(ready, monkeypatch, tmp_p
     assert turn["question_id"] == "dressing" and turn["next_question_id"] == "body_care"
     assert turn["reply"] == body["reply"] and turn["chat"] and turn["input"] == "text"
     assert "token" not in json.dumps(events).lower() or "access_token" not in json.dumps(events)
+
+
+def test_bridge_in_the_wrong_language_is_dropped(ready, monkeypatch):
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="save", bridge="Es sieht so aus, als könnte Ihre Mutter sich selbst anziehen. Das ist gut zu wissen.",
+        facts=Facts(ability="independent")))
+    body = ready("She can dress herself.", "one").json()  # the session language is English
+    assert body["reply"] == "How do you manage washing and personal hygiene?"
+
+
+def test_follow_ups_invite_a_story_with_activity_examples():
+    for question_id, fields in chat._STORY.items():
+        for field, variants in fields.items():
+            for text in variants:
+                assert text.count("?") == 1, (question_id, field, text)
+                assert "a little help" not in text and "ein bisschen Hilfe" not in text
+    mother = chat._SubjectModel(kind="other", relation="mother")
+    assert chat._story_prompt("toilet", "ability", mother, "de").startswith("Ich frage das ganz sachlich")
+    assert "Ihrer Mutter" in chat._story_prompt("toilet", "ability", mother, "de")
+    assert "your mother" in chat._story_prompt("body_care", "ability", mother, "en")

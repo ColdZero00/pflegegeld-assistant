@@ -105,6 +105,11 @@ THE SERVER OWNS A FIXED STATE MACHINE:
 - Do not generate questions, recaps or interview instructions. Leave reply empty.
   Never choose the next activity, approve a section, calculate
   hours, diagnose, promise benefits or finish a report.
+LANGUAGE: CONTEXT.lang is the only language of this conversation ("de" = German,
+"en" = English). Write bridge and every text field ONLY in that language, even if
+the user answers in another language or mixes languages.
+SHORT OUTPUT: put into facts only what this answer states. Leave out every field
+you have no value for; never write null, empty strings or empty objects.
 HOW TO TALK: be a kind, patient helper, using everyday words. In German use Sie.
 Optionally put one or two warm statements in bridge, without questions, personal
 details or a list of facts. Vary the wording. Only lead to another topic when it
@@ -134,7 +139,13 @@ If no help is needed, propose ability independent: this is a complete answer
 without frequency, kinds of help or subtasks.
 For an activity where help is needed, the assessor needs only: the kind of help
 (physical help, reminders/guidance, or someone nearby for safety), how often, and
-why it is difficult. Subtasks, aids and notes are optional: record them only when
+why it is difficult.
+JUDGE HELP LIKE AN ASSESSOR: what counts is the help that is NECESSARY for the
+activity as a whole, not every small favour. Help with one minor part (drying
+the back after showering, one tricky button, opening a jar) is ability partial
+with that part as a subtask or note, never dependent. Use dependent only when
+someone must do most of the activity, or must be there throughout. Help given
+out of habit or convenience, not because of health, is not a care need. Subtasks, aids and notes are optional: record them only when
 mentioned. The guidance in CONTEXT is background for interpreting answers.
 Usual task sharing is not proof of incapacity. Never equate a diagnosis with a
 functional limitation. Do not propose facts.source:
@@ -229,6 +240,91 @@ _FOLLOW_UPS = {
 }
 
 
+# Open, story-inviting follow-ups per activity, with examples that tell an assessor
+# whether real help is needed. Order: (de self, en self, de other, en other);
+# other uses {nom}/{dat}/{who} (see assessment.phrase). Avoids the "alone / a little /
+# a lot of help" multiple choice, which invites one-word answers.
+_STORY = {
+    "dressing": {
+        "ability": ("Erzählen Sie mir ruhig, wie das Anziehen bei Ihnen abläuft. Gibt es etwas, das schwerfällt, zum Beispiel Knöpfe, Socken oder Schuhe?",
+                    "Feel free to tell me how getting dressed goes for you. Is anything difficult, for example buttons, socks or shoes?",
+                    "Erzählen Sie mir ruhig, wie das Anziehen bei {dat} abläuft. Gibt es etwas, das schwerfällt, zum Beispiel Knöpfe, Socken oder Schuhe?",
+                    "Feel free to tell me how getting dressed goes for {who}. Is anything difficult, for example buttons, socks or shoes?"),
+        "help_type": ("Wobei genau hilft Ihnen dann jemand – reicht es, die Kleidung herzurichten oder Sie zu erinnern, oder muss jemand beim Anziehen selbst mit anpacken?",
+                      "What exactly does someone help you with then – is it enough to lay out the clothes or remind you, or does someone have to help with putting them on?",
+                      "Wobei genau hilft man {dat} dann – reicht es, die Kleidung herzurichten oder zu erinnern, oder muss jemand beim Anziehen selbst mit anpacken?",
+                      "What exactly does {who} get help with then – is it enough to lay out the clothes or give a reminder, or does someone have to help with putting them on?"),
+    },
+    "body_care": {
+        "ability": ("Erzählen Sie mir, wie das Waschen oder Duschen bei Ihnen abläuft. Brauchen Sie zum Beispiel Hilfe beim Einsteigen in die Dusche oder beim Waschen der Beine und Füße?",
+                    "Tell me how washing or showering goes for you. Do you need help, for example, getting into the shower or washing your legs and feet?",
+                    "Erzählen Sie mir, wie das Waschen oder Duschen bei {dat} abläuft. Braucht {nom} zum Beispiel Hilfe beim Einsteigen in die Dusche oder beim Waschen der Beine und Füße?",
+                    "Tell me how washing or showering goes for {who}. Is help needed, for example, getting into the shower or washing legs and feet?"),
+        "help_type": ("Wie sieht die Hilfe dann konkret aus – ist nur jemand in der Nähe, falls etwas passiert, oder wäscht jemand ganze Körperteile mit?",
+                      "What does the help look like in practice – is someone just nearby in case something happens, or does someone wash whole parts of the body?"),
+    },
+    "medication": {
+        "ability": ("Wie läuft das mit den Medikamenten bei Ihnen – richten Sie die Tabletten selbst her, oder macht das jemand für Sie, zum Beispiel mit einer Wochenbox?",
+                    "How do things go with medication for you – do you sort the tablets yourself, or does someone do it for you, for example with a weekly pill box?",
+                    "Wie läuft das mit den Medikamenten bei {dat} – richtet {nom} die Tabletten selbst her, oder macht das jemand, zum Beispiel mit einer Wochenbox?",
+                    "How do things go with medication for {who} – are the tablets sorted without help, or does someone do it, for example with a weekly pill box?"),
+        "help_type": ("Reicht es, die Tabletten herzurichten oder an die Einnahme zu erinnern, oder muss jemand dabei sein und aufpassen, dass sie wirklich genommen werden?",
+                      "Is it enough to prepare the tablets or give a reminder, or does someone need to be there and make sure they are really taken?"),
+    },
+    "toilet": {
+        "ability": ("Ich frage das ganz sachlich, weil es für die Begutachtung wichtig ist: Wie klappt der Gang zur Toilette, zum Beispiel das Hinsetzen und Aufstehen oder das Saubermachen danach?",
+                    "I'm asking this matter-of-factly because it matters for the assessment: how does using the toilet go, for example sitting down and getting up, or cleaning up afterwards?",
+                    "Ich frage das ganz sachlich, weil es für die Begutachtung wichtig ist: Wie klappt der Gang zur Toilette bei {dat}, zum Beispiel das Hinsetzen und Aufstehen oder das Saubermachen danach?",
+                    "I'm asking this matter-of-factly because it matters for the assessment: how does using the toilet go for {who}, for example sitting down and getting up, or cleaning up afterwards?"),
+        "help_type": ("Was genau übernimmt dann jemand, zum Beispiel beim Hinsetzen stützen, beim Saubermachen helfen oder Einlagen wechseln?",
+                      "What exactly does someone take over then, for example giving support when sitting down, helping with cleaning up, or changing pads?"),
+    },
+    "meal_prep": {
+        "ability": ("Erzählen Sie mir, wie das mit dem Essen im Alltag läuft. Können Sie sich zum Beispiel ein Brot streichen oder etwas aufwärmen, und klappt das Essen selbst gut?",
+                    "Tell me how meals work day to day. Can you, for example, make a sandwich or warm something up, and does eating itself go well?",
+                    "Erzählen Sie mir, wie das mit dem Essen bei {dat} im Alltag läuft. Kann {nom} sich zum Beispiel ein Brot streichen oder etwas aufwärmen, und klappt das Essen selbst gut?",
+                    "Tell me how meals work for {who} day to day. Is it possible, for example, to make a sandwich or warm something up without help, and does eating itself go well?"),
+        "help_type": ("Wobei braucht es dann Hilfe: beim Zubereiten, beim Schneiden, oder muss jemand ans Essen und Trinken erinnern?",
+                      "Where is help needed then: preparing food, cutting it, or does someone have to remind about eating and drinking?"),
+    },
+    "moving_inside": {
+        "ability": ("Wie kommen Sie in der Wohnung von einem Raum in den anderen, zum Beispiel vom Bett ins Bad, und nutzen Sie dafür etwas wie einen Rollator?",
+                    "How do you get from one room to another at home, for example from bed to the bathroom, and do you use something like a walker?",
+                    "Wie kommt {nom} in der Wohnung von einem Raum in den anderen, zum Beispiel vom Bett ins Bad, und wird dafür etwas wie ein Rollator genutzt?",
+                    "How does {who} get from one room to another at home, for example from bed to the bathroom, and is something like a walker used?"),
+        "help_type": ("Muss dann jemand stützen oder beim Aufstehen helfen, oder geht es eher darum, dass jemand zur Sicherheit dabei ist?",
+                      "Does someone then need to give support or help with getting up, or is it more that someone stays nearby to be safe?"),
+    },
+    "shopping": {
+        "ability": ("Was im Haushalt schaffen Sie noch selbst, und wobei bekommen Sie Unterstützung, zum Beispiel beim Einkaufen, Putzen oder bei der Wäsche?",
+                    "What around the house can you still do yourself, and where do you get support, for example shopping, cleaning or laundry?",
+                    "Was im Haushalt schafft {nom} noch selbst, und wobei gibt es Unterstützung, zum Beispiel beim Einkaufen, Putzen oder bei der Wäsche?",
+                    "What around the house can {who} still do without help, and where is support needed, for example shopping, cleaning or laundry?"),
+        "help_type": ("Übernimmt das dann jemand ganz, oder hilft jemand nur bei einzelnen schweren Teilen, zum Beispiel beim Tragen der Einkäufe?",
+                      "Does someone then take it over completely, or only help with single heavy parts, for example carrying the shopping?"),
+    },
+    "supervision": {
+        "ability": ("Wie ist das, wenn Sie allein zu Hause sind – kommt es zum Beispiel vor, dass der Herd anbleibt, Sie sich unsicher fühlen oder schon einmal gestürzt sind?",
+                    "What is it like when you are home alone – does it happen, for example, that the stove is left on, you feel unsure, or you have fallen before?",
+                    "Wie ist das, wenn {nom} allein zu Hause ist – kommt es zum Beispiel vor, dass der Herd anbleibt, {nom} durcheinanderkommt oder schon einmal gestürzt ist?",
+                    "What is it like when {who} is home alone – does it happen, for example, that the stove is left on, {who} gets confused, or has fallen before?"),
+        "help_type": ("Reicht es, wenn jemand regelmäßig anruft oder vorbeischaut, oder muss die meiste Zeit jemand in der Nähe sein?",
+                      "Is it enough if someone calls or drops by regularly, or does someone need to be nearby most of the time?"),
+    },
+}
+
+
+def _story_prompt(question_id: str | None, field: str, subject: Subject | None, lang: str) -> str | None:
+    variants = _STORY.get(question_id or "", {}).get(field)
+    if not variants:
+        return None
+    if is_self(subject):
+        return variants[1 if lang == "en" else 0]
+    if len(variants) == 2:  # no pronoun: the same text fits everyone
+        return variants[1 if lang == "en" else 0]
+    return assessment.phrase(variants[2], variants[3], subject, lang)
+
+
 # The same follow-ups about someone the user cares for ({who}, {nom}, {dat}: see assessment.phrase).
 _FOLLOW_UPS_OTHER = {
     "ability": ("Wie gut klappt das bei {dat}: ganz allein, mit ein bisschen Hilfe oder eher nur mit viel Unterstützung?",
@@ -256,6 +352,9 @@ def next_observation(snapshot: SessionSnapshot) -> dict[str, str] | None:
     if snapshot.phase != "interview" or not snapshot.question_id or not snapshot.missing_fields:
         return None
     field = snapshot.missing_fields[0]
+    story = _story_prompt(snapshot.question_id, field, snapshot.subject, snapshot.lang)
+    if story:
+        return {"field": field, "question": story}
     if is_self(snapshot.subject):
         prompt = _FOLLOW_UPS.get(field)
         text = prompt[1 if snapshot.lang == "en" else 0] if prompt else None
@@ -418,11 +517,13 @@ def prompts_for(subject: Subject | None, lang: str, after: str | None = None) ->
         first = assessment.prompt_for(next(iter(assessment.QUESTIONS)), subject, lang)
         questions.insert(0, _join(_intro(subject, lang), first))
     order = ("help_type", "frequency", "reason", "ability", "diagnosed_dementia", "source_quote", "unknown_reason")
+    stories = [text for question_id in ids for key in ("ability", "help_type")
+               if (text := _story_prompt(question_id, key, subject, lang))]
     if is_self(subject):
         follow_ups = [_FOLLOW_UPS[key][1 if lang == "en" else 0] for key in order if key in _FOLLOW_UPS]
     else:
         follow_ups = [assessment.phrase(*_FOLLOW_UPS_OTHER[key], subject, lang) for key in order if key in _FOLLOW_UPS_OTHER]
-    return questions + follow_ups
+    return questions + stories + follow_ups
 
 
 @lru_cache(maxsize=2)
@@ -624,6 +725,24 @@ def _skip_bridge(lang: str) -> str:
     return ("Kein Problem, das lassen wir einfach offen. Das kann die Gutachterin beim Termin noch genauer fragen."
             if lang == "de" else
             "No problem, let's simply leave that open. The assessor can ask about it in more detail at the visit.")
+
+
+_WORDS = {
+    "de": set("der die das und ist nicht sie ihr ihre ihrem ihren ihnen es ein eine einen dem den mit zu auf für "
+              "sich auch noch gut sehr dann wenn schon wie was wir ich danke gerne klingt".split()),
+    "en": set("the and is not you your it a an of to with for on that this be are can very well then if "
+              "already how what we i thank thanks sounds".split()),
+}
+
+
+def _in_language(text: str, lang: str) -> bool:
+    """False when a short model sentence is clearly in the other language (it is then dropped)."""
+    words = re.findall(r"[a-zäöüß]+", text.lower())
+    german = sum(word in _WORDS["de"] for word in words) + 2 * len(re.findall(r"[äöüß]", text.lower()))
+    english = sum(word in _WORDS["en"] for word in words)
+    if lang == "de":
+        return not (english >= 2 and english > german)
+    return not (german >= 2 and german > english)
 
 
 def _join(bridge: str, reply: str) -> str:
@@ -850,8 +969,10 @@ class Conversation:
                 reply = _join(explanation, reply)
         answer = after.answers.get(before.question_id)
         bridge = _skip_bridge(before.lang) if answer and answer.status == "unknown" else result.bridge
-        if settings.warm_replies and bridge and "?" not in bridge:
+        if settings.warm_replies and bridge and "?" not in bridge and _in_language(bridge, before.lang):
             reply = _join(bridge, reply)
+        elif bridge and not _in_language(bridge, before.lang):
+            debug_log.note(bridge_dropped="wrong_language")
         return reply
 
     @staticmethod

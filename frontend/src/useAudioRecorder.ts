@@ -57,7 +57,8 @@ export function useAudioRecorder() {
     catch { cancel(); setError("failed"); }
   }, [cancel]);
 
-  const start = useCallback(async (onComplete: (blob: Blob) => void) => {
+  /** `idleMs`: stop quietly (nothing is sent) when no speech starts within this time; `onIdle` is then called. */
+  const start = useCallback(async (onComplete: (blob: Blob) => void, options: { idleMs?: number; onIdle?: () => void } = {}) => {
     cancel(); setError("");
     if (!available) { setError("unsupported"); return; }
     const current = generation.current;
@@ -120,6 +121,7 @@ export function useAudioRecorder() {
           context.createMediaStreamSource(stream).connect(analyser);
           const data = new Float32Array(analyser.fftSize);
           let lastSpeech = 0;
+          const opened = Date.now();
           void context.resume().catch(() => {});
           capture.clock = window.setInterval(() => {
             if (current !== generation.current || capture.done || recorder.state !== "recording") return;
@@ -127,6 +129,7 @@ export function useAudioRecorder() {
             const rms = Math.sqrt(data.reduce((sum, sample) => sum + sample * sample, 0) / data.length);
             if (rms >= 0.018) lastSpeech = Date.now();
             else if (lastSpeech && Date.now() - lastSpeech >= 1800) finish();
+            else if (!lastSpeech && options.idleMs && Date.now() - opened >= options.idleMs) { cancel(); options.onIdle?.(); }
           }, 100);
         }
       } catch { /* Manual stop is available when optional silence detection fails. */ }

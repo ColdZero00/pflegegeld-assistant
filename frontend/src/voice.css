@@ -147,3 +147,7 @@
 .dev-questions { list-style:none; margin:5px 0 0; padding:0 !important; border:0 !important; box-shadow:none !important; background:none !important; max-height:none !important; }
 .dev-questions li.active { font-weight:700; }
 .model-switch .dev-fold { padding:0 6px; }
+
+/* Switch between microphone (default) and keyboard input. */
+.voice-input-switch { margin-top:14px; border:1px solid #d3dfd0; background:#fffefa; color:var(--voice-muted); border-radius:999px; padding:6px 14px; font-size:.8rem !important; }
+.voice-input-switch:hover:not(:disabled) { background:#eef4ea; color:var(--voice-ink); }
