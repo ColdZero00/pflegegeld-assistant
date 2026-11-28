@@ -86,11 +86,14 @@ def build_assessment_pdf(session: SessionSnapshot) -> bytes:
                           "supervision": choose("Aufsicht", "Supervision")}
                 for key, label in labels.items():
                     item = getattr(facts, key)
-                    rendered = choose("ja", "yes") if item is True else choose("nein", "no") if item is False else choose("unbekannt", "unknown")
+                    # The short interview asks for the kind of help, not each kind in turn.
+                    rendered = choose("ja", "yes") if item is True else choose("nein", "no") if item is False else choose("nicht besprochen", "not discussed")
                     story.append(paragraph(f"{label}: {rendered}"))
                 story.append(paragraph(choose("Häufigkeit: ", "Frequency: ") + value(facts.frequency)))
                 story.append(paragraph(choose("Grund: ", "Reason: ") + (facts.reason or "")))
                 for key in question.subtasks:
+                    if key not in (facts.tasks or {}):
+                        continue  # Optional detail that was not mentioned.
                     label = TASK_LABELS[key][idx]
                     story.append(paragraph(f"{label}: {value((facts.tasks or {}).get(key, 'unknown'))}"))
             story.append(paragraph(choose("Quelle: ", "Source: ") + value(facts.source)))

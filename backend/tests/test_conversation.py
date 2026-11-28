@@ -146,7 +146,7 @@ def test_partial_answer_clarifies_and_retry_is_idempotent(interview, monkeypatch
     assert body["privacy_redacted"] and "Alice" not in first.text
     assert body["session"]["question_id"] == "dressing"
     assert body["session"]["answers"]["dressing"]["status"] == "partial"
-    assert body["reply"] == "Does the person need physical help with this?"
+    assert body["reply"] == "What kind of help do you need: hands-on help, reminders, or someone nearby for safety?"
     assert body["session"]["answers"]["dressing"]["facts"]["physical_help"] is None
     retry = client.post(f"/api/assessment/{session['id']}/turn", headers=headers, json=payload)
     assert retry.status_code == 200 and retry.json()["session"]["revision"] == body["session"]["revision"]
@@ -159,7 +159,7 @@ def test_partial_answer_clarifies_and_retry_is_idempotent(interview, monkeypatch
     next_turn = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
         json={"revision": body["session"]["revision"], "command_id": "next-detail", "text": "Yes, someone helps physically."})
     assert next_turn.status_code == 200
-    assert next_turn.json()["reply"] == "Does the person need reminders or guidance with this?"
+    assert next_turn.json()["reply"] == "How often do you need this help?"
     facts = next_turn.json()["session"]["answers"]["dressing"]["facts"]
     assert facts["ability"] == "partial" and facts["physical_help"] is True
     assert facts["guidance"] is None and facts["frequency"] is None
@@ -177,7 +177,8 @@ def test_stacked_provider_questions_become_one_missing_observation(interview, mo
     monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="clarify", reply=reply, facts=Facts(ability="partial")))
     result = chat.conversation.turn(current.id, created.access_token, chat.TurnRequest(
         revision=current.revision, command_id="one-detail", text="Some help is needed."))
-    expected = "Braucht die Person dabei körperliche Hilfe?" if lang == "de" else "Does the person need physical help with this?"
+    expected = ("Welche Hilfe brauchen Sie dabei: körperliche Hilfe, Erinnerungen oder jemanden, der zur Sicherheit dabei ist?"
+                if lang == "de" else "What kind of help do you need: hands-on help, reminders, or someone nearby for safety?")
     assert result.reply == expected and result.reply.count("?") == 1
     assert result.session.answers["dressing"].facts.ability == "partial"
     assert result.session.answers["dressing"].facts.physical_help is None
@@ -442,3 +443,35 @@ def test_provider_failures_carry_a_reason_code(interview, monkeypatch):
     result = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
                          json={"revision": current["revision"], "command_id": "broken", "text": "She needs help."})
     assert result.status_code == 502 and result.headers["X-Error-Reason"] == "assistant_failed"
+
+
+def test_no_help_needed_completes_the_question_without_follow_ups(interview, monkeypatch):
+    client, session, headers = interview
+    current = client.post(f"/api/assessment/{session['id']}/ready", headers=headers,
+                          json={"revision": 0, "command_id": "ready"}).json()
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    # Even if the model only rules out each kind of help, nothing more is asked.
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="save", reply="Understood, no help is needed.",
+        facts=Facts(physical_help=False, guidance=False, supervision=False)))
+    result = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                         json={"revision": current["revision"], "command_id": "no-help", "text": "No, no help is required."})
+    body = result.json()
+    assert result.status_code == 200 and body["session"]["question_id"] == "body_care"
+    facts = body["session"]["answers"]["dressing"]["facts"]
+    assert facts["ability"] == "independent" and facts["frequency"] == "not_applicable" and facts["source"] == "self"
+    assert body["reply"] == assessment.QUESTIONS["body_care"].prompt.en and "you" in body["reply"]
+
+
+def test_clarification_does_not_recap_the_answer(interview, monkeypatch):
+    client, session, headers = interview
+    current = client.post(f"/api/assessment/{session['id']}/ready", headers=headers,
+                          json={"revision": 0, "command_id": "ready"}).json()
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="clarify", reply="Thank you. So you need help with buttons every morning. What makes this difficult for you?",
+        facts=Facts(ability="partial", physical_help=True, frequency="daily")))
+    result = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                         json={"revision": current["revision"], "command_id": "recap", "text": "I need help with buttons every morning."})
+    assert result.json()["reply"] == "What makes this difficult for you?"
+    assert result.json()["session"]["missing_fields"] == ["reason"]
