@@ -32,7 +32,7 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
         revision = int(raw_revision)
         existing = audio_turns.has(session_id, command_id, revision)
         if not existing:
-            if snapshot.phase != "interview":
+            if snapshot.phase not in {"awaiting_ready", "interview"}:
                 raise assessment.AssessmentError(409, "The interview is paused. Use the section review controls.")
             if snapshot.revision != revision:
                 raise assessment.AssessmentError(409, "Stale session revision; refresh before recording another answer")
@@ -61,7 +61,7 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
         if cached is not None:
             return cached
         current = assessment.store.get(session_id, token)
-        if current.phase != "interview" or current.revision != revision:
+        if current.phase not in {"awaiting_ready", "interview"} or current.revision != revision:
             raise assessment.AssessmentError(409, "The interview changed while the recording was uploaded. Please answer the current question.")
         if await request.is_disconnected():
             raise assessment.AssessmentError(499, "The recording request was cancelled.")
@@ -69,7 +69,7 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
         if await request.is_disconnected():
             raise assessment.AssessmentError(499, "The recording request was cancelled.")
         current = assessment.store.get(session_id, token)
-        if current.phase != "interview" or current.revision != revision:
+        if current.phase not in {"awaiting_ready", "interview"} or current.revision != revision:
             raise assessment.AssessmentError(409, "The interview changed while recording was processed. Please answer the current question.")
         # The shared adapter applies OPF to the new text AND prior facts before
         # constructing any external client. Never return the raw transcription.

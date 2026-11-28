@@ -13,6 +13,7 @@ from .assessment_api import router as assessment_router
 from .conversation import conversation
 from .conversation_api import router as conversation_router
 from .transcription_api import router as transcription_router
+from .synthesis_api import router as synthesis_router
 from .transcription import audio_turns
 from .config import settings
 from .sharing import demo_access_guard
@@ -47,6 +48,7 @@ app.include_router(router)
 app.include_router(assessment_router)
 app.include_router(conversation_router)
 app.include_router(transcription_router)
+app.include_router(synthesis_router)
 app.middleware("http")(demo_access_guard)
 
 

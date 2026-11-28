@@ -72,6 +72,31 @@ def test_audio_size_and_header_validation(client, monkeypatch):
     assert send(client, base, headers, command="", data=b"a").status_code == 422
 
 
+@pytest.mark.parametrize("answer,expected_phase", [("Yes, please.", "interview"), ("Not yet.", "awaiting_ready")])
+def test_spoken_readiness_is_local_and_recording_is_released(client, monkeypatch, answer, expected_phase):
+    created = client.post("/api/assessment/start", json={"lang": "en", "consent": True}).json()
+    base = f"/api/assessment/{created['session']['id']}"
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    recordings = []
+
+    def transcribe(data, lang):
+        recordings.append(data)
+        return answer
+
+    monkeypatch.setattr(route, "transcribe_audio", transcribe)
+    monkeypatch.setattr(settings, "openai_api_key", "")
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Readiness must not call a provider"))
+    result = send(client, base, headers, revision=0, command="readiness-audio")
+    assert result.status_code == 200
+    body = result.json()
+    assert body["session"]["phase"] == expected_phase and body["session"]["answers"] == {}
+    assert body["redacted_text"] == ""
+    assert recordings == [bytearray()]
+    retry = send(client, base, headers, revision=0, command="readiness-audio")
+    assert retry.status_code == 200 and retry.json() == body
+    assert len(recordings) == 1
+
+
 def test_transcript_is_filtered_before_provider_and_raw_audio_not_retained(client, monkeypatch):
     base, headers, snapshot, _ = begin(client)
     events, held = [], []

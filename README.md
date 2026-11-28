@@ -8,13 +8,13 @@ A voice assistant that helps families **prepare for the Pflegegeld assessment vi
 
 ## How it works
 
-1. Tap the single **Start a conversation** button. The assistant greets you and speaks one question at a time, with word-by-word subtitles. The interview covers **two sections with three representative questions each**, in German or English.
+1. Tap the single **Start a conversation** button. The assistant asks whether you are ready, waits for your reply, then speaks one question at a time. Letters fade in with the spoken audio. The interview covers **two sections with three representative questions each**, in German or English.
 2. Tap the microphone to answer; the recording is sent to your server when it finishes and transcribed there locally. Or type an answer and press Send. The assistant clarifies incomplete answers; the backend distinguishes independence, partial assistance, dependence and unknown information.
 3. At each section boundary, a compact review lists the questions and recorded observations. Press **Continue** to confirm, or mark incorrect answers and press **Repeat these steps** to re-answer only those questions.
 4. After both sections are confirmed, the user can download a factual preparation PDF and delete the temporary session. This subset does not calculate a legal care level.
-5. Conversation uses OpenAI only after the **local OpenAI Privacy Filter** has removed identifiers. Speech recognition runs on your server; playback uses local device voices. Recordings are processed in RAM without audio files or transcript logs. The detailed offline form remains at `/?demo=forms`. Switch DE/EN on screen, including during an interview, without losing recorded facts.
+5. Conversation uses OpenAI after the **local OpenAI Privacy Filter**. Speech recognition runs locally on your server; ElevenLabs v4 Turbo speaks locally filtered assistant text with character timestamps. A local voice/text fallback remains available. Recordings are processed in RAM without audio files or transcript logs. The detailed offline form remains at `/?demo=forms`. Switch DE/EN on screen, including during an interview, without losing recorded facts.
 
-Privacy: sessions and filtered conversation replies live temporarily in backend RAM, with inactivity expiry and explicit deletion. No patient files, browser storage or transcript logs are created. External AI is blocked if local filtering is missing, fails, or cannot preserve a useful description. Demo uses fictional adults only. Filtered care descriptions remain sensitive; redaction is not a guarantee of anonymity.
+Privacy: sessions and filtered conversation replies live temporarily in backend RAM, with inactivity expiry and explicit deletion. No patient files, browser storage or transcript logs are created. External AI is blocked if local filtering is missing, fails, or cannot preserve a useful description. Filtered care descriptions remain sensitive; redaction is not a guarantee of anonymity.
 
 The original ten-question card/calculator demo is preserved at **`/?demo=legacy`**. Its deterministic rule engine and PDF remain available; its rule table is still unverified. Both legacy Anthropic call paths now require local privacy filtering too.
 
@@ -44,9 +44,11 @@ For optional conversational clarification, copy `.env.example` to `.env`, config
 
 Windows shortcut after dependencies are installed: `.\scripts\run-local.ps1` builds and serves the complete app at `http://127.0.0.1:8000`. It also recognizes a portable Node installation in the ignored `.tools/` folder.
 
-**Phone access and a shareable HTTPS link:** `.\scripts\start-laptop.ps1` runs the app on your laptop behind an invitation-protected temporary Cloudflare URL. Keep the laptop awake and terminal open. Cloudflare relays recordings before local transcription, so use fictional test cases. See [laptop hosting and sharing](docs/11-laptop-hosting.md).
+**Phone access and a shareable HTTPS link:** `.\scripts\start-laptop.ps1` runs the app on your laptop behind an invitation-protected temporary Cloudflare URL. Keep the laptop awake and terminal open. Cloudflare relays recordings before local transcription. See [laptop hosting and sharing](docs/11-laptop-hosting.md).
 
 For local transcription, install `backend/requirements-speech.txt`, run `python scripts/setup_speech_model.py`, and set the printed `SPEECH_MODEL_PATH` in `.env`. See [speech setup](docs/10-interview-implementation.md#server-speech-recognition).
+
+For the ElevenLabs voice, create a Text to Speech API key, choose a voice, and set `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, and `ELEVENLABS_MODEL=eleven_v4_turbo` in your existing `.env`. Follow the [step-by-step ElevenLabs setup](docs/12-elevenlabs-voice.md). API keys remain on the backend.
 
 Shortcut: `.\scripts\dev.ps1` (Windows) or `./scripts/dev.sh` starts both.
 
@@ -79,7 +81,7 @@ The new session API lives under `/api/assessment`: `/config`, `/start`, and bear
 ## Status
 
 - Rule table is a **draft** from the team MVP doc and is **not yet verified** against the Einstufungsverordnung (see `rules/SOURCES.md` and `docs/08-mvp-review-notes.md`).
-- Default frontend: section-based interview, review corrections, unknowns, PDF and deletion are implemented. Natural conversation requires a locally provisioned Privacy Filter and API key; local speech depends on browser/language-pack support.
+- Default frontend: section-based interview, review corrections, unknowns, PDF and deletion are implemented. Natural conversation requires a locally provisioned Privacy Filter and OpenAI API key. Recognition uses local Whisper; ElevenLabs v4 Turbo playback needs its own key and selected voice. Local/text playback is the fallback.
 - Full legal questionnaire coverage and professional validation remain outside this technical slice. Email sending is not implemented.
 
 ## Team and ownership

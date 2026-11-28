@@ -13,6 +13,7 @@
 | `09-mvp-spec-from-team.md` | Team MVP spec (Markdown copy of `team/Pflegegeld_Assistant_MVP.docx`) |
 | `10-interview-implementation.md` | Implemented section-based interview, local Privacy Filter setup, API and validation |
 | `11-laptop-hosting.md` | Host on your laptop, test from a phone, and share a protected temporary HTTPS invitation |
+| `12-elevenlabs-voice.md` | Create an ElevenLabs key, choose a voice, and enable v4 Turbo with synchronized letter subtitles |
 | `team/` | Original documents from teammates |
 | `pitch/` | Pitch outline, facts with sources, demo script |
 | `html/` | HTML copies of some docs for easy viewing |

@@ -1,4 +1,4 @@
-import type { AssessmentConfig, AssessmentSession, ConversationTurn, Facts, Language, SessionAccess, Source } from "./assessmentTypes";
+import type { AssistantAudio, AssessmentConfig, AssessmentSession, ConversationTurn, Facts, Language, SessionAccess, Source } from "./assessmentTypes";
 
 const base = "/api/assessment";
 
@@ -30,6 +30,14 @@ export function demoHeaders(): Record<string, string> {
 
 export async function getAssessmentConfig(): Promise<AssessmentConfig> {
   return (await checked(await fetch(`${base}/config`, { headers: demoHeaders(), cache: "no-store" }))).json();
+}
+
+export async function getAssistantAudio(access: SessionAccess, revision: number, text: string, signal: AbortSignal): Promise<AssistantAudio> {
+  return (await checked(await fetch(`${base}/${access.id}/speech`, {
+    method: "POST", signal,
+    headers: { ...accessHeaders(access), "Content-Type": "application/json" },
+    body: JSON.stringify({ revision, text }),
+  }))).json();
 }
 
 export async function startAssessment(lang: Language): Promise<{ access_token: string; session: AssessmentSession }> {

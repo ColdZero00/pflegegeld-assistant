@@ -64,6 +64,18 @@ export interface AssessmentConfig {
   assistant_available: boolean;
   privacy_filter_configured: boolean;
   speech_available: boolean;
+  tts_available: boolean;
+}
+
+export interface AssistantAudio {
+  audio_base64: string;
+  media_type: "audio/wav";
+  text: string;
+  alignment: {
+    characters: string[];
+    character_start_times_seconds: number[];
+    character_end_times_seconds: number[];
+  };
 }
 
 export interface ConversationTurn {

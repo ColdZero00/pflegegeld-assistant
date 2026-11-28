@@ -1,6 +1,6 @@
 # Section-based interview: implementation and privacy setup
 
-This technical slice extends the existing React/TypeScript and FastAPI app. It uses six representative adult questions: dressing, hygiene, medication, meal preparation, indoor mobility and obtaining necessities. Use fictional cases. It does not claim complete legal coverage or calculate hours from these partial observations.
+This technical slice extends the existing React/TypeScript and FastAPI app. It uses six representative adult questions: dressing, hygiene, medication, meal preparation, indoor mobility and obtaining necessities. It does not claim complete legal coverage or calculate hours from these partial observations.
 
 ## Run without external AI
 
@@ -10,13 +10,15 @@ The detailed form at `/?demo=forms`, readiness check, review/corrections, unknow
 
 ## Minimal conversation UI
 
-The default screen has one large green Start bubble that gently changes shape. That tap explicitly authorizes the readiness transition: the button disappears, a local voice greets the user, and questions are spoken with word-by-word subtitles. Each growing visible line stays centred; completed lines retain their position. Native word boundaries drive subtitles where supported; a timed text fallback keeps the conversation usable when local speech is unavailable. No questionnaire dashboard or structured fields appear during the conversation. A DE/EN switch changes language without clearing facts, including in section review. Language initially follows the browser or `?lang=en` / `?lang=de`.
+The default screen has one large green Start bubble that gently changes shape. The button disappears and the assistant asks a short opening question, then waits for an affirmative typed or spoken reply before the first care question. Refusals and ambiguous replies leave the session awaiting readiness. Each turn asks one short question; the remaining missing fields are a checklist for subsequent turns. No questionnaire dashboard or structured fields appear during the conversation. A DE/EN switch changes language without clearing facts, including in section review. Language initially follows the browser or `?lang=en` / `?lang=de`.
 
-After speech finishes, the microphone and a simple text field appear. Browser MediaRecorder records audio in memory and submits it to the application's server after a pause or a second tap. WebM/Ogg Opus and Safari MP4 are negotiated according to browser support. The backend decodes and transcribes locally before privacy filtering. Cancel, closing the interview, and stale recording events never submit. Text answers use Send or Enter. The strongest available matching local voice is preferred for playback; recognition no longer needs a browser language pack.
+After speech finishes, the microphone and a simple text field appear. Browser MediaRecorder records audio in memory and submits it to the application's server after a pause or a second tap. WebM/Ogg Opus and Safari MP4 are negotiated according to browser support. The backend decodes and transcribes locally before privacy filtering. Cancel, closing the interview, and stale recording events never submit. Text answers use Send or Enter. Recognition does not need a browser language pack.
+
+ElevenLabs v4 Turbo generates assistant speech after another local Privacy Filter check. Character timestamps drive letter-by-letter fades from the audio playback clock, including pauses; text does not advance while awaiting the server. Each growing visible line stays centered and completed lines retain their position. If remote synthesis is unconfigured or fails, local voice/text playback is available with approximate timing and a fallback notice. See [ElevenLabs voice setup](12-elevenlabs-voice.md).
 
 At a section boundary the assistant announces review, then a compact modal shows each question and recorded observations. Continue confirms the section. Checking incorrect answers changes the action to Repeat these steps, which clears and repeats only the selected questions in questionnaire order. The other answers remain intact. When those questions are answered, the same section review appears again. The backend enforces this flow, including stale requests and retries. The final confirmed section offers PDF download and deletion.
 
-The backend owns `awaiting_ready → interview → section_review → interview/completed`. Only explicit browser actions can start the interview and confirm a section. The AI can propose facts and ask for clarification; it cannot approve sections, set hours, choose the next question, or finalize a report.
+The backend owns `awaiting_ready → interview → section_review → interview/completed`. An explicit affirmative readiness reply or the form's Ready button starts the interview; review buttons confirm a section. The AI can propose facts and ask for clarification; it cannot approve sections, set hours, choose the next question, or finalize a report.
 
 ## Privacy boundary
 
@@ -34,7 +36,7 @@ Typed answer / browser audio recording
     → temporary observations → explicit user review → PDF
 ```
 
-There is no direct Realtime/WebRTC connection or external speech-to-text request. Raw recordings reach the trusted backend, are decoded/transcribed in RAM, and are discarded after processing. They are not persisted to audio files or application logs. Speech playback selects only voices with `localService === true`. Browsers need microphone permission and a secure page context (HTTPS or localhost). Typing remains available when recording is unsupported. The optional [Cloudflare laptop tunnel](11-laptop-hosting.md) relays traffic including unfiltered audio; it is intended for fictional tests and is a separate third-party transport boundary.
+There is no direct browser-to-provider Realtime/WebRTC connection or external speech-to-text request. Raw recordings reach the trusted backend, are decoded/transcribed in RAM, and are discarded after processing. They are not persisted to audio files or application logs. For synthesis, the server sends locally filtered assistant text to ElevenLabs and returns in-memory audio with alignment. Keys remain on the server. Local fallback playback selects only voices with `localService === true`. Browsers need microphone permission and a secure page context (HTTPS or localhost). Typing remains available when recording is unsupported. The optional [Cloudflare laptop tunnel](11-laptop-hosting.md) relays traffic including unfiltered audio and is a separate third-party transport boundary.
 
 ## Server speech recognition
 
@@ -53,7 +55,7 @@ The authenticated `POST /api/assessment/{id}/audio-turn` takes an audio body wit
 
 If the filter is unavailable, its output is inconsistent, inference fails, or redaction leaves no useful description, the request stops before creating an external API client. The user is asked to rephrase or use the structured form; the active question and stored facts do not advance. Requests never download missing model/tokenizer assets automatically. Invalid request responses omit submitted values.
 
-Privacy Filter detects identifiers, not all sensitive health information. It can miss identifiers and is primarily trained for English. German/domain accuracy needs evaluation. Filtered care descriptions can still be sensitive; this is not guaranteed anonymization or a production compliance claim. Keep the prototype local and use synthetic cases.
+Privacy Filter detects identifiers, not all sensitive health information. It can miss identifiers and is primarily trained for English. German/domain accuracy needs evaluation. Filtered care descriptions can still be sensitive; this is not guaranteed anonymization or a production compliance claim.
 
 ## Provision OpenAI Privacy Filter locally
 
@@ -100,6 +102,9 @@ Local Privacy Filter package/weights and actual inference are separate from the 
 | `POST /{id}/answer` | Merge validated observations into the active question |
 | `POST /{id}/unknown` | Record an unavailable answer with reason/source |
 | `POST /{id}/turn` | Privacy-gated conversational clarification; no raw audio |
+| `POST /{id}/audio-turn` | In-memory local transcription, then readiness or privacy-gated conversation |
+| `POST /{id}/speech` | Locally filtered ElevenLabs assistant speech and character timestamps |
+| `POST /{id}/language` | Switch DE/EN without clearing facts |
 | `POST /{id}/confirm-section` | Apply validated corrections atomically and confirm the reviewed section |
 | `POST /{id}/repeat-section` | Clear and repeat selected questions from the section under review |
 | `GET /{id}/report` | Download only after both sections are confirmed |

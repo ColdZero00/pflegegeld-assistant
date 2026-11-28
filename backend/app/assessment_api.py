@@ -11,6 +11,7 @@ from .assessment_report import build_assessment_pdf
 from .config import settings
 from .privacy_guard import filter_configured
 from .transcription import audio_turns, speech_configured
+from .synthesis import tts_configured
 
 router = APIRouter(prefix="/api/assessment", tags=["assessment"])
 bearer = HTTPBearer(auto_error=False)
@@ -41,6 +42,7 @@ def configuration(response: Response):
     return AssessmentConfig(sections=assessment.SECTIONS,
                             realtime_available=False, privacy_filter_configured=configured,
                             speech_available=speech_configured(),
+                            tts_available=tts_configured() and configured,
                             assistant_available=bool(settings.openai_api_key) and not settings.mock_llm and configured)
 
 

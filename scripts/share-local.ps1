@@ -40,7 +40,7 @@ if ($invite) {
 }
 
 Write-Host 'Starting a temporary HTTPS link through Cloudflare. Keep this terminal open; Ctrl+C stops sharing.'
-Write-Host 'Use fictional cases: Cloudflare proxies browser traffic, including audio before local transcription and filtering.'
+Write-Host 'Cloudflare proxies browser traffic, including audio before local transcription and filtering.'
 if (-not $invite) { Write-Host 'Append #invite=YOUR_DEMO_ACCESS_TOKEN to the printed URL before sharing it.' }
 
 # Redirect streams in memory, not to log files. No token is passed as a process
@@ -52,7 +52,7 @@ $startInfo.UseShellExecute = $false
 $startInfo.CreateNoWindow = $true
 $startInfo.RedirectStandardOutput = $true
 $startInfo.RedirectStandardError = $true
-foreach ($secretName in @('OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'DEMO_ACCESS_TOKEN',
+foreach ($secretName in @('OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'DEMO_ACCESS_TOKEN',
                           'TUNNEL_TOKEN', 'TUNNEL_TOKEN_FILE', 'TUNNEL_LOGFILE', 'TUNNEL_LOGDIRECTORY', 'TUNNEL_LOGLEVEL')) {
     $startInfo.EnvironmentVariables.Remove($secretName)
 }

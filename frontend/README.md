@@ -1,6 +1,6 @@
 # Frontend (React + Vite + TypeScript)
 
-The default screen in `src/AssessmentApp.tsx` is a minimal conversation: a green animated Start bubble, DE/EN switch, local voice playback and centred word subtitles, microphone auto-send or a text field, and section review with selective repetition. It requires the configured AI assistant and local backend privacy filtering. `useAudioRecorder.ts` records audio for local transcription on the backend; it does not require browser speech recognition. Synthesis selects local voices only. The detailed offline form is preserved in `src/FormAssessmentApp.tsx` at `/?demo=forms`.
+The default screen in `src/AssessmentApp.tsx` is a minimal conversation: a green animated Start bubble, DE/EN switch, ElevenLabs v4 Turbo playback and centered letter subtitles, microphone auto-send or a text field, and section review with selective repetition. The opening waits for an affirmative reply. It requires the configured AI assistant and local backend privacy filtering. `useAudioRecorder.ts` records audio for local transcription on the backend; it does not require browser speech recognition. `useAssistantSpeech.ts` plays server-generated audio and uses its playback clock and character alignment for short letter fades. Local voices/text are the fallback. The detailed offline form is preserved in `src/FormAssessmentApp.tsx` at `/?demo=forms`. See [ElevenLabs setup](../docs/12-elevenlabs-voice.md).
 
 The original screen below is retained at `/?demo=legacy`. See [the implementation guide](../docs/10-interview-implementation.md) for the current workflow and privacy setup.
 
@@ -11,7 +11,7 @@ cd frontend
 npm install
 npm run dev        # http://localhost:5173, /api is proxied to the backend on :8000
 npm run build      # type-check + production build into dist/
-npm test           # mocked local speech lifecycle and privacy checks
+npm test           # mocked playback synchronization, local speech, and recorder lifecycle checks
 ```
 
 | File | What it does |

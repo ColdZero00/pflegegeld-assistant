@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AssessmentError, confirmAssessmentSection, deleteAssessment, downloadAssessmentReport, getAssessment,
-  getAssessmentConfig, readyAssessment, repeatAssessmentSection, sendAudioTurn, sendConversationTurn, setAssessmentLanguage, startAssessment } from "./assessmentApi";
+  getAssessmentConfig, repeatAssessmentSection, sendAudioTurn, sendConversationTurn, setAssessmentLanguage, startAssessment } from "./assessmentApi";
 import type { AssessmentSession, ConversationTurn, Language, SessionAccess } from "./assessmentTypes";
-import { useLocalSpeech } from "./useLocalSpeech";
+import { useAssistantSpeech, type CaptionProgress, type SpeechMode } from "./useAssistantSpeech";
 import { useAudioRecorder } from "./useAudioRecorder";
 import { summarizeAnswer, voiceCopy } from "./voiceCopy";
 import { WordSubtitles } from "./WordSubtitles";
@@ -19,15 +19,16 @@ export default function AssessmentApp() {
     const requested = new URLSearchParams(window.location.search).get("lang");
     return requested === "en" || (!requested && navigator.language.startsWith("en")) ? "en" : "de";
   });
-  const t = voiceCopy[lang], speech = useLocalSpeech(lang), recorder = useAudioRecorder();
+  const t = voiceCopy[lang], speech = useAssistantSpeech(lang), recorder = useAudioRecorder();
   const [serverSpeech, setServerSpeech] = useState(false);
   const [session, setSession] = useState<AssessmentSession | null>(null);
   const [started, setStarted] = useState(false), [busy, setBusy] = useState(false), [reading, setReading] = useState(false);
-  const [line, setLine] = useState(""), [wordCount, setWordCount] = useState(0), [text, setText] = useState("");
-  const [error, setError] = useState(""), [silent, setSilent] = useState(false), [selected, setSelected] = useState<string[]>([]);
+  const [line, setLine] = useState(""), [text, setText] = useState("");
+  const [caption, setCaption] = useState<CaptionProgress>({ time: -1, starts: [], ends: [] });
+  const [error, setError] = useState(""), [speechMode, setSpeechMode] = useState<SpeechMode | null>(null), [selected, setSelected] = useState<string[]>([]);
   const access = useRef<SessionAccess | null>(null), canonical = useRef<AssessmentSession | null>(null);
   const pending = useRef(false), generation = useRef(0), operation = useRef(0);
-  const subtitleClock = useRef<number>(), finishVisual = useRef<(() => void) | null>(null);
+  const remoteVoice = useRef(false);
   const reviewRef = useRef<HTMLDialogElement | null>(null);
   const upload = useRef<AbortController | null>(null);
   const switchedLanguage = useRef(false);
@@ -37,45 +38,27 @@ export default function AssessmentApp() {
     canonical.current = next; setSession(next);
   }, []);
   const cancelNarration = useCallback(() => {
-    generation.current++; window.clearInterval(subtitleClock.current); finishVisual.current?.(); finishVisual.current = null;
+    generation.current++;
     speech.stop(); recorder.cancel(); setReading(false);
   }, [speech.stop, recorder.cancel]);
 
   const narrate = useCallback(async (message: string) => {
     cancelNarration();
-    const turn = generation.current, count = message.trim().split(/\s+/).length;
-    setLine(message); setWordCount(1); setReading(true);
-    let shown = 1, hasWordBoundary = false;
-    const visual = new Promise<void>((resolve) => {
-      finishVisual.current = resolve;
-      subtitleClock.current = window.setInterval(() => {
-        if (generation.current !== turn) return;
-        shown = Math.min(count, shown + 1); setWordCount(shown);
-        if (shown === count) { window.clearInterval(subtitleClock.current); resolve(); }
-      }, 230);
+    const turn = generation.current;
+    setLine(message); setCaption({ time: -1, starts: [], ends: [] }); setSpeechMode(null); setReading(true);
+    await speech.speak(message, {
+      access: access.current, revision: canonical.current?.revision ?? 0, remote: remoteVoice.current,
+      onText: (next) => { if (generation.current === turn) setLine(next); },
+      onProgress: (next) => { if (generation.current === turn) setCaption(next); },
+      onMode: (next) => { if (generation.current === turn) setSpeechMode(next); },
     });
-    const spoken = await speech.speak(message, { onWord: (index) => {
-      if (generation.current !== turn) return;
-      if (index > 0) { hasWordBoundary = true; window.clearInterval(subtitleClock.current); }
-      shown = Math.max(shown, Math.min(count, index + 1));
-      setWordCount(shown);
-    } });
-    if (generation.current !== turn) return;
-    setSilent(!spoken);
-    if (!spoken) {
-      // A failed voice can stop after emitting boundaries. Its visual clock
-      // was already cancelled, so release that wait and show the remaining text.
-      if (hasWordBoundary) finishVisual.current?.();
-      else await visual;
-    }
-    if (generation.current !== turn) return;
-    window.clearInterval(subtitleClock.current); finishVisual.current = null;
-    setWordCount(count); setReading(false);
+    if (generation.current === turn) setReading(false);
   }, [cancelNarration, speech.speak]);
 
   const phaseMessage = useCallback((next: AssessmentSession) => {
     if (next.phase === "section_review") return t.reviewIntro;
     if (next.phase === "completed") return t.complete;
+    if (next.phase === "awaiting_ready") return t.greeting;
     return next.sections.flatMap((s) => s.questions).find((q) => q.id === next.question_id)?.prompt[lang] ?? t.greeting;
   }, [lang, t]);
   const reset = useCallback(() => {
@@ -137,13 +120,12 @@ export default function AssessmentApp() {
     if (pending.current) return;
     const work = ++operation.current;
     pending.current = true; setBusy(true); setError(""); setStarted(true);
-    // Start audio in the tap handler, before awaiting network work. Browsers
-    // that require a user activation can then grant playback for this turn.
-    const greeting = narrate(t.greeting);
+    speech.unlock();
     try {
       const config = await getAssessmentConfig();
       if (operation.current !== work) return;
       setServerSpeech(config.speech_available);
+      remoteVoice.current = config.tts_available;
       if (!config.assistant_available) { cancelNarration(); setStarted(false); setError(t.unavailable); return; }
       const result = await startAssessment(lang);
       if (operation.current !== work) {
@@ -152,13 +134,8 @@ export default function AssessmentApp() {
       }
       access.current = { id: result.session.id, token: result.access_token };
       accept(result.session);
-      // Start is the explicit readiness action; the model cannot cross this gate.
-      await greeting;
-      const current = access.current;
-      if (!current || operation.current !== work) return;
-      const next = await readyAssessment(current, result.session.revision);
-      if (operation.current !== work) return;
-      accept(next); await narrate(phaseMessage(next));
+      // The spoken invitation gets its own reply before the first care question.
+      await narrate(t.greeting);
     } catch (cause) {
       if (operation.current === work) {
         if (!access.current || canonical.current?.phase === "awaiting_ready") {
@@ -172,7 +149,8 @@ export default function AssessmentApp() {
   }
   async function submit(answer: string) {
     const current = access.current, snapshot = canonical.current;
-    if (!current || !snapshot || snapshot.phase !== "interview" || pending.current || reading || !answer.trim()) return;
+    if (!current || !snapshot || !["interview", "awaiting_ready"].includes(snapshot.phase) || pending.current || reading || !answer.trim()) return;
+    speech.unlock();
     const work = ++operation.current;
     pending.current = true; setBusy(true); setError(""); speech.stop();
     try {
@@ -184,7 +162,7 @@ export default function AssessmentApp() {
   }
   async function submitAudio(audio: Blob, recordedAt: AssessmentSession) {
     const current = access.current, snapshot = canonical.current;
-    if (!current || !snapshot || snapshot.phase !== "interview" || snapshot.id !== recordedAt.id || snapshot.revision !== recordedAt.revision || pending.current || reading) return;
+    if (!current || !snapshot || !["interview", "awaiting_ready"].includes(snapshot.phase) || snapshot.id !== recordedAt.id || snapshot.revision !== recordedAt.revision || pending.current || reading) return;
     const work = ++operation.current;
     const controller = new AbortController();
     upload.current = controller;
@@ -204,6 +182,7 @@ export default function AssessmentApp() {
   async function review(repeat: boolean) {
     const current = access.current, snapshot = canonical.current;
     if (!current || !snapshot?.section_id || pending.current) return;
+    speech.unlock();
     const work = ++operation.current;
     pending.current = true; setBusy(true); setError(""); cancelNarration();
     try {
@@ -221,6 +200,7 @@ export default function AssessmentApp() {
 
   async function switchLanguage(nextLanguage: Language) {
     if (nextLanguage === lang || pending.current || reading || recorder.recording || recorder.starting) return;
+    speech.unlock();
     const current = access.current, snapshot = canonical.current;
     const rememberLanguage = () => {
       setLang(nextLanguage);
@@ -240,7 +220,8 @@ export default function AssessmentApp() {
   }
 
   const section = session?.sections.find((s) => s.id === session.section_id);
-  const canAnswer = session?.phase === "interview" && !busy && !reading;
+  const answeringPhase = session?.phase === "interview" || session?.phase === "awaiting_ready";
+  const canAnswer = answeringPhase && !busy && !reading;
   return <main className="voice-app">
     {!reviewOpen && <nav className="voice-language" aria-label={lang === "de" ? "Sprache" : "Language"}>
       {(["de", "en"] as const).map((option) => <button key={option} aria-pressed={lang === option}
@@ -255,16 +236,17 @@ export default function AssessmentApp() {
       {!reviewOpen && <button className="voice-close" onClick={() => void finish()} aria-label={t.close} title={t.close}>×</button>}
       <section className="voice-stage" aria-label={reading ? t.speaking : t.name}>
         <div className={`voice-pulse ${reading ? "talking" : ""} ${recorder.recording ? "listening" : ""}`} aria-hidden="true"><i /><i /><i /><i /><i /></div>
-        <WordSubtitles text={line} visibleWords={wordCount} />
+        <WordSubtitles text={line} progress={caption} />
         <p className="voice-sr-only" role="status">{line}</p>
         {busy && !reading && <span className="voice-thinking" role="status">{t.thinking}</span>}
-        {silent && !reading && <p className="voice-mode-note">{t.voiceUnavailable}</p>}
+        {speechMode && speechMode !== "elevenlabs" && !reading && <p className="voice-mode-note">{speechMode === "local" ? t.localVoiceFallback : t.voiceUnavailable}</p>}
       </section>
-      {session?.phase === "interview" && (canAnswer || recorder.recording) && <section className="voice-composer" aria-label={t.placeholder}>
+      {answeringPhase && (canAnswer || recorder.recording) && <section className="voice-composer" aria-label={t.placeholder}>
         <button className={`voice-mic ${recorder.recording ? "recording" : ""}`} aria-label={recorder.recording ? t.stop : t.mic} title={recorder.recording ? t.stop : t.mic}
           disabled={!canAnswer || !recorder.available || !serverSpeech || recorder.starting} onClick={() => {
             if (recorder.recording) recorder.finish();
             else {
+              speech.unlock();
               const recordingSession = canonical.current;
               setError(""); speech.stop();
               if (recordingSession) void recorder.start((audio) => void submitAudio(audio, recordingSession));

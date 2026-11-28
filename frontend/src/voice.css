@@ -25,7 +25,8 @@
 .voice-pulse.listening i { background:#b1634d; animation:voice-wave .8s ease-in-out infinite; }
 .voice-subtitles { width:100%; margin:0; max-width:760px; font-size:clamp(1.55rem,3.4vw,2.5rem); font-weight:450; line-height:1.55; letter-spacing:-.025em; overflow-wrap:anywhere; }
 .voice-subtitle-line { min-height:1.55em; text-align:center; }
-.voice-subtitle-line span { opacity:1; }
+.voice-subtitle-prefix { white-space:pre; }
+.voice-subtitle-letter { display:inline; }
 .voice-thinking { margin-top:22px; font-size:.8rem; color:var(--voice-muted); }
 .voice-mode-note { font-size:.73rem; color:var(--voice-muted); margin-top:22px; }
 .voice-composer { width:min(580px,100%); padding:20px 30px 50px; text-align:center; }
@@ -76,3 +77,4 @@
 }
 @media (max-width:600px) { .voice-stage { padding:12svh 25px 25px; } .voice-composer { padding:10px 20px 30px; } .voice-review { padding:24px 18px; } .voice-subtitles { font-size:1.45rem; } .voice-close { top:12px; right:14px; } }
 @media (prefers-reduced-motion:reduce) { .voice-app *, .voice-app *::before, .voice-app *::after { animation:none !important; transition:none !important; } }
+@media (prefers-reduced-motion:reduce) { .voice-subtitle-letter { opacity:1 !important; } }

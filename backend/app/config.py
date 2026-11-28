@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     speech_device: Literal["cpu", "cuda"] = "cpu"
     speech_max_seconds: int = Field(default=90, ge=1, le=180)
     speech_max_bytes: int = Field(default=8 * 1024 * 1024, ge=1024, le=16 * 1024 * 1024)
+    elevenlabs_api_key: str = ""
+    elevenlabs_voice_id: str = ""
+    elevenlabs_model: str = "eleven_v4_turbo"
     demo_access_token: str = ""
     rules_dir: Path = REPO_ROOT / "rules"
     demo_dir: Path = REPO_ROOT / "demo"

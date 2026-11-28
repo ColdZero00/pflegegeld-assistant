@@ -2,13 +2,14 @@
 
 The application runs on your laptop. A temporary HTTPS tunnel supplies a phone-friendly URL while FastAPI stays bound to `127.0.0.1`; no router port forwarding or inbound Windows firewall rule is needed. The laptop must stay awake, connected, and running for the link to work.
 
-The public-link option uses **Cloudflare as a reverse proxy**. Browser traffic, including unfiltered recordings before local transcription, passes through Cloudflare. It is not a promise that raw data is visible only to your laptop. Use fictional test cases. If raw audio must remain exclusively within infrastructure you control, use a separately configured direct HTTPS endpoint or private network rather than this tunnel.
+The public-link option uses **Cloudflare as a reverse proxy**. Browser traffic, including unfiltered recordings before local transcription, passes through Cloudflare. If raw audio must remain exclusively within infrastructure you control, use a separately configured direct HTTPS endpoint or private network.
 
 ## One-time prerequisites
 
 1. Install the ordinary backend/frontend dependencies from the root README.
 2. Configure the conversational assistant and local Privacy Filter as described in [the implementation guide](10-interview-implementation.md).
 3. Install the server speech dependency and provision its local model using the speech setup instructions. The public link does not install or enable models automatically.
+   For the assistant's ElevenLabs voice, also follow [ElevenLabs setup](12-elevenlabs-voice.md) and restart after updating `.env`.
 4. Install the official `cloudflared` Windows executable. Download the 64-bit executable from [Cloudflare's downloads page](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/), then place it at `.tools/cloudflared.exe`, or make `cloudflared` available on your terminal's `PATH`.
 
 The tunnel helper does not install software, create a Cloudflare account, or modify `.env`. The `.tools/` directory is ignored by Git.

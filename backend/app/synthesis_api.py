@@ -1,0 +1,74 @@
+"""Authenticated assistant speech; local privacy filtering precedes synthesis."""
+import asyncio
+from contextlib import suppress
+from threading import BoundedSemaphore
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from starlette.concurrency import run_in_threadpool
+
+from . import assessment
+from .assessment_api import NO_STORE, Token
+from .privacy_guard import PrivacyBlocked, sanitize_for_external
+from .synthesis import SpeechRequest, SpeechResponse, SynthesisUnavailable, synthesize_filtered
+
+router = APIRouter(prefix="/api/assessment", tags=["speech"])
+_synthesis_slots = BoundedSemaphore(2)
+
+
+def _current(session_id: str, token: str, revision: int):
+    snapshot = assessment.store.get(session_id, token)
+    if snapshot.revision != revision:
+        raise assessment.AssessmentError(409, "The interview changed. Please use the current assistant message.")
+    return snapshot
+
+
+@router.post("/{session_id}/speech", response_model=SpeechResponse)
+async def speech(session_id: str, req: SpeechRequest, request: Request, token: Token, response: Response):
+    response.headers.update(NO_STORE)
+    slot, generation = False, None
+    try:
+        snapshot = _current(session_id, token, req.revision)
+        if await request.is_disconnected():
+            raise assessment.AssessmentError(499, "The speech request was cancelled.")
+        slot = _synthesis_slots.acquire(blocking=False)
+        if not slot:
+            raise SynthesisUnavailable("Speech playback is busy. Please read the displayed text.", 429)
+        # Assistant replies can repeat a person's words. Filter every utterance,
+        # including greetings and error messages, before constructing a socket.
+        safe = await run_in_threadpool(sanitize_for_external, req.text)
+        _current(session_id, token, req.revision)
+        if await request.is_disconnected():
+            raise assessment.AssessmentError(499, "The speech request was cancelled.")
+        generation = asyncio.create_task(synthesize_filtered(safe, snapshot.lang))
+        while True:
+            done, _ = await asyncio.wait({generation}, timeout=0.25)
+            if await request.is_disconnected():
+                raise assessment.AssessmentError(499, "The speech request was cancelled.")
+            _current(session_id, token, req.revision)
+            if done:
+                result = generation.result()
+                # Provider-normalized characters are also untrusted. Refuse
+                # playback if the local filter detects any new identifier,
+                # since replacing captions alone would leave it in the audio.
+                verified = await run_in_threadpool(sanitize_for_external, result.text)
+                if verified != result.text:
+                    raise PrivacyBlocked("privacy_filter_failed")
+                _current(session_id, token, req.revision)
+                if await request.is_disconnected():
+                    raise assessment.AssessmentError(499, "The speech request was cancelled.")
+                return result
+    except PrivacyBlocked as error:
+        raise HTTPException(error.status_code, error.detail, headers={
+            **NO_STORE, "X-Privacy-Status": "blocked" if error.status_code == 422 else "unavailable"}) from None
+    except SynthesisUnavailable as error:
+        raise HTTPException(error.status_code, error.detail, headers=NO_STORE) from None
+    except assessment.AssessmentError as error:
+        raise HTTPException(error.status_code, error.detail, headers=NO_STORE) from None
+    finally:
+        if generation is not None:
+            if not generation.done():
+                generation.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await generation
+        if slot:
+            _synthesis_slots.release()

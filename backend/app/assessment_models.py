@@ -128,3 +128,4 @@ class AssessmentConfig(Model):
     assistant_available: bool = False
     privacy_filter_configured: bool = False
     speech_available: bool = False
+    tts_available: bool = False
