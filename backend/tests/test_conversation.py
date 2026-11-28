@@ -475,3 +475,19 @@ def test_clarification_does_not_recap_the_answer(interview, monkeypatch):
                          json={"revision": current["revision"], "command_id": "recap", "text": "I need help with buttons every morning."})
     assert result.json()["reply"] == "What makes this difficult for you?"
     assert result.json()["session"]["missing_fields"] == ["reason"]
+
+
+def test_missing_reply_from_a_local_model_falls_back_to_the_next_question(interview, monkeypatch):
+    """Qwen (local) sometimes returns facts without a reply; the backend asks the next item itself."""
+    client, session, headers = interview
+    current = client.post(f"/api/assessment/{session['id']}/ready", headers=headers,
+                          json={"revision": 0, "command_id": "ready"}).json()
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal.model_validate(
+        {"action": "clarify", "facts": {"ability": "partial", "physical_help": True}}))
+    response = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+        json={"revision": current["revision"], "command_id": "no-reply", "text": "Ich brauche Hilfe beim Anziehen."})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["reply"].endswith("?") and body["session"]["question_id"] == "dressing"
+    assert body["reply"] == chat.next_observation(chat.SessionSnapshot.model_validate(body["session"]))["question"]

@@ -40,7 +40,9 @@ class TurnResponse(Model):
 
 class Proposal(Model):
     action: Literal["clarify", "save", "unknown", "answer_question"]
-    reply: str = Field(min_length=1, max_length=2000)
+    # Smaller local models sometimes omit the reply; the backend then asks the next
+    # missing item itself (see _fallback_reply), so a missing reply is not an error.
+    reply: str = Field(default="", max_length=2000)
     facts: Facts
 
 
@@ -151,6 +153,17 @@ def _one_question(reply: str, snapshot: SessionSnapshot) -> str:
     focused = next_observation(snapshot)
     if focused:
         return focused["question"]
+    return ("Können Sie diesen Punkt etwas genauer beschreiben?" if snapshot.lang == "de" else
+            "Could you describe that point in a little more detail?")
+
+
+def _fallback_reply(snapshot: SessionSnapshot) -> str:
+    """Deterministic follow-up when a provider returned facts but no reply text."""
+    focused = next_observation(snapshot)
+    if focused:
+        return focused["question"]
+    if snapshot.phase == "interview" and snapshot.question_id:
+        return assessment.QUESTIONS[snapshot.question_id].prompt.model_dump()[snapshot.lang]
     return ("Können Sie diesen Punkt etwas genauer beschreiben?" if snapshot.lang == "de" else
             "Could you describe that point in a little more detail?")
 
@@ -398,6 +411,8 @@ class Conversation:
                          "Please review and correct this section. The interview continues only after you confirm it.")
             elif next_snapshot.question_id != snapshot.question_id and next_snapshot.question_id:
                 reply = assessment.QUESTIONS[next_snapshot.question_id].prompt.model_dump()[snapshot.lang]
+            elif not result.reply.strip():
+                reply = _fallback_reply(next_snapshot)
             elif result.action == "answer_question":
                 reply = result.reply
             else:

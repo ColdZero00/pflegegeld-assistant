@@ -1,0 +1,73 @@
+"""Check the local chat model end to end with one fictional answer.
+
+Usage (repo root):  backend\\.venv\\Scripts\\python.exe scripts/diagnose_local_llm.py [--model qwen3:8b]
+Prints: Ollama status, installed models, time per call, the raw tool arguments and whether
+the backend accepts them. Uses only fictional text; nothing is stored.
+"""
+import argparse
+import json
+from pathlib import Path
+import sys
+import time
+import traceback
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+
+import httpx  # noqa: E402
+
+from app.config import settings  # noqa: E402
+
+ANSWER = "Meine Mutter braucht jeden Morgen Hilfe beim Anziehen, weil ihre Finger steif sind. Ich helfe ihr mit den Knöpfen."
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model", default=None)
+    args = parser.parse_args()
+    settings.ai_profile = "local"
+    settings.chat_provider = "local"
+    if args.model:
+        settings.local_llm_model = args.model
+    base = settings.local_llm_base_url.rstrip("/")
+    print(f"Base URL: {base}   model: {settings.local_llm_model}")
+    try:
+        version = httpx.get(base.replace("/v1", "") + "/api/version", timeout=5).json()
+        tags = httpx.get(base.replace("/v1", "") + "/api/tags", timeout=5).json()
+        print("Ollama:", version, "| models:", [m["name"] for m in tags.get("models", [])])
+    except Exception as error:  # noqa: BLE001
+        print("Ollama is NOT reachable:", type(error).__name__, error)
+        return 1
+
+    from app import assessment, chat_providers, conversation
+    store = assessment.AssessmentStore()
+    created = store.create("de")
+    snapshot = store.ready(created.session.id, created.access_token, 0, "ready")
+    question = assessment.QUESTIONS[snapshot.question_id]
+    context = {"phase": snapshot.phase, "lang": snapshot.lang, "question": question.model_dump(),
+               "missing_fields": snapshot.missing_fields, "next_observation": conversation.next_observation(snapshot),
+               "known_facts": "{}"}
+    tool = {"name": "record_interview_turn", "description": "Propose supported observations or one clarification.",
+            "parameters": conversation.Proposal.model_json_schema()}
+    for attempt in (1, 2):
+        start = time.perf_counter()
+        try:
+            raw = chat_providers.call_tool(conversation.INSTRUCTIONS,
+                                           "CONTEXT\n" + json.dumps(context, ensure_ascii=False) + "\nUSER ANSWER\n" + ANSWER, tool)
+            seconds = time.perf_counter() - start
+            print(f"\nAttempt {attempt}: {seconds:.1f} s\nRaw arguments:\n{raw[:2000]}")
+            try:
+                proposal = conversation.Proposal.model_validate_json(raw)
+                print("Backend ACCEPTS it:", proposal.action, "|", proposal.reply)
+            except Exception as error:  # noqa: BLE001
+                print("Backend REJECTS it:", type(error).__name__, str(error)[:1500])
+        except httpx.HTTPStatusError as error:
+            print(f"\nAttempt {attempt}: HTTP {error.response.status_code}: {error.response.text[:1500]}")
+        except Exception:  # noqa: BLE001
+            print(f"\nAttempt {attempt}: failed after {time.perf_counter() - start:.1f} s")
+            traceback.print_exc()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
