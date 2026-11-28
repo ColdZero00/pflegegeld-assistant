@@ -10,3 +10,9 @@ Claude outputs
 **/__pycache__
 *.pdf
 *.docx
+Infineon Board Documentaton
+.cache
+.github
+demo/*.wav
+**/*.bundle
+**/*.tgz

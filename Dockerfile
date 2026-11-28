@@ -11,6 +11,8 @@ RUN npm run build
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /app
+# git: the privacy filter package is installed straight from its GitHub repository.
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 COPY backend/requirements.txt backend/requirements-privacy.txt backend/
 # CPU-only PyTorch: the GPU build would add ~2 GB that a Fly machine cannot use.
 RUN pip install torch --index-url https://download.pytorch.org/whl/cpu \
