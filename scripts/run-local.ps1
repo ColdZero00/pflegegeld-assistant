@@ -24,5 +24,7 @@ try {
     & $npmExe --prefix (Join-Path $projectRoot 'frontend') run build
     if ($LASTEXITCODE -ne 0) { throw 'Frontend build failed. Install frontend dependencies with npm ci first.' }
     Write-Host 'Open http://127.0.0.1:8000 . Press Ctrl+C to stop and clear temporary sessions.'
+    # uvicorn logs to stderr; Windows PowerShell 5 would treat that as a fatal error under 'Stop'.
+    $ErrorActionPreference = 'Continue'
     & $pythonExe -m uvicorn app.main:app --app-dir (Join-Path $projectRoot 'backend') --host 127.0.0.1 --port 8000 --no-access-log
 } finally { $env:PATH = $previousPath }
