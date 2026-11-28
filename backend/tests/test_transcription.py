@@ -191,6 +191,49 @@ def test_disconnected_upload_is_released_and_never_transcribed(client, monkeypat
     route._uploads.release()
 
 
+def test_text_and_audio_share_one_clarification_budget(client, monkeypatch):
+    import app.conversation_api as text_route
+    base, headers, current, _ = begin(client)
+    monkeypatch.setattr(text_route, "conversation", route.conversation)
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: Proposal(action="clarify", facts=Facts()))
+    first = client.post(base + "/turn", headers=headers, json={
+        "revision": current["revision"], "command_id": "text-first", "text": "Hard to explain."}).json()
+    assert first["session"]["clarification_used"]
+    monkeypatch.setattr(route, "transcribe_audio", lambda *_: "Still hard to explain.")
+    result = send(client, base, headers, revision=first["session"]["revision"], command="audio-second")
+    assert result.status_code == 200
+    current = result.json()["session"]
+    assert current["question_id"] == "body_care" and current["answers"]["dressing"]["status"] == "unknown"
+    retry = send(client, base, headers, revision=first["session"]["revision"], command="audio-second")
+    assert retry.status_code == 200 and retry.json()["session"]["revision"] == current["revision"]
+
+
+@pytest.mark.parametrize("failure", ["asr", "provider", "privacy"])
+def test_failed_clarification_attempt_does_not_change_fsm(client, monkeypatch, failure):
+    base, headers, current, token = begin(client)
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: Proposal(action="clarify", facts=Facts()))
+    monkeypatch.setattr(route, "transcribe_audio", lambda *_: "Hard to explain.")
+    first = send(client, base, headers, revision=current["revision"], command="first").json()["session"]
+    assert first["clarification_used"]
+    def broken(*_):
+        if failure == "privacy":
+            raise PrivacyBlocked(422, "Please answer without identifiers.")
+        raise AssessmentError(502 if failure == "provider" else 422,
+                              "Please try again.", "assistant_failed" if failure == "provider" else "no_speech")
+    target = (route, "transcribe_audio") if failure == "asr" else (
+        chat, "propose" if failure == "provider" else "sanitize_for_external")
+    with monkeypatch.context() as attempt:
+        attempt.setattr(*target, broken)
+        response = send(client, base, headers, revision=first["revision"], command="failed-second")
+        assert response.status_code == (502 if failure == "provider" else 422)
+    unchanged = assessment.store.get(first["id"], token)
+    assert unchanged.model_dump() == first
+    retry = send(client, base, headers, revision=first["revision"], command="failed-second")
+    assert retry.status_code == 200 and retry.json()["session"]["question_id"] == "body_care"
+
+
 def test_disconnect_after_local_asr_prevents_external_call(client, monkeypatch):
     base, headers, snapshot, token = begin(client)
     monkeypatch.setattr(route, "transcribe_audio", lambda *_: "Must not leave this server")

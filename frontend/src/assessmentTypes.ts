@@ -56,6 +56,10 @@ export interface AssessmentSession {
   subject?: { kind: "self" | "other"; relation: string | null } | null;
   /** The assistant is asking who the answers are about after an inconsistency. */
   subject_check?: boolean;
+  /** Server-owned FSM: one clarification per activity, including identity/helper checks. */
+  interview_state: "subject" | "question" | "clarification" | "section_review" | "completed";
+  clarification_used: boolean;
+  active_prompt: Localized | null;
 }
 
 export interface SessionAccess {

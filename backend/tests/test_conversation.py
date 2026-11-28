@@ -130,21 +130,24 @@ def test_helper_doing_the_task_is_never_recorded_as_independent_without_asking(i
         action="save", reply="Noted.", facts=Facts(ability="independent")))
     result = _turn(client, session, headers, snapshot, "My daughter buys groceries and medication herself.", "daughter")
     body = result.json()
-    assert result.status_code == 200 and body["session"]["answers"] == {}
-    assert body["session"]["revision"] == snapshot["revision"]
+    assert result.status_code == 200 and body["session"]["clarification_used"] is True
+    assert body["session"]["answers"]["dressing"]["facts"]["ability"] is None
+    assert body["session"]["revision"] == snapshot["revision"] + 1
     assert body["reply"] == "Just to check: do you do this yourself, or does your daughter do it for you?"
     # The clarifying answer goes to the model with the subject in context, and is then saved.
     seen = []
 
     def dependent(current, text):
         seen.append(current.subject.model_dump())
-        return chat.Proposal(action="clarify", reply="How often?", facts=Facts(ability="dependent", physical_help=True))
+        return chat.Proposal(action="clarify", reply="How often?", facts=Facts(
+            ability="dependent", physical_help=True, frequency="daily", reason="Cannot go out"))
 
     monkeypatch.setattr(chat, "propose", dependent)
-    after = _turn(client, session, headers, body["session"], "She does it for me, I can't go out.", "clarified").json()
+    after = _turn(client, session, headers, body["session"], "She does it for me every day, I can't go out.", "clarified").json()
     assert seen == [{"kind": "self", "relation": None}]
     assert after["session"]["answers"]["dressing"]["facts"]["ability"] == "dependent"
     assert after["session"]["answers"]["dressing"]["facts"]["source"] == "self"
+    assert after["session"]["question_id"] == "body_care" and not after["session"]["clarification_used"]
 
 
 def test_helper_check_about_another_person_names_both(interview, monkeypatch):
@@ -155,7 +158,8 @@ def test_helper_check_about_another_person_names_both(interview, monkeypatch):
         action="save", reply="Noted.", facts=Facts(ability="independent")))
     body = _turn(client, session, headers, snapshot, "I do that every morning.", "mine").json()
     assert body["reply"] == "Just to check: does your mother do this without help, or do you do it?"
-    assert body["session"]["answers"] == {}
+    assert body["session"]["answers"]["dressing"]["facts"]["ability"] is None
+    assert body["session"]["clarification_used"] is True
 
 
 def test_answer_about_a_different_person_asks_and_continues_when_the_same(interview, monkeypatch):
@@ -169,7 +173,8 @@ def test_answer_about_a_different_person_asks_and_continues_when_the_same(interv
     monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Confirming the person stays local"))
     same = _turn(client, session, headers, body["session"], "About me", "same").json()
     assert same["session"]["subject_check"] is False and same["session"]["subject"]["kind"] == "self"
-    assert same["reply"] == "Thanks, then let's continue. How do you manage getting dressed and undressed?"
+    assert same["session"]["answers"]["dressing"]["status"] == "unknown"
+    assert same["reply"] == "How do you manage washing and personal hygiene?"
 
 
 def test_changing_the_person_restarts_from_the_first_question(interview, monkeypatch):
@@ -276,10 +281,13 @@ def test_partial_answer_clarifies_and_retry_is_idempotent(interview, monkeypatch
     next_turn = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
         json={"revision": body["session"]["revision"], "command_id": "next-detail", "text": "Yes, someone helps physically."})
     assert next_turn.status_code == 200
-    assert next_turn.json()["reply"] == "How often do you need this help?"
+    assert next_turn.json()["session"]["question_id"] == "body_care"
+    assert next_turn.json()["reply"] == "How do you manage washing and personal hygiene?"
+    assert next_turn.json()["session"]["answers"]["dressing"]["status"] == "unknown"
     facts = next_turn.json()["session"]["answers"]["dressing"]["facts"]
-    assert facts["ability"] == "partial" and facts["physical_help"] is True
+    assert facts["ability"] == "unknown" and facts["physical_help"] is True
     assert facts["guidance"] is None and facts["frequency"] is None
+    assert facts["source_quote"] == "[PRIVATE_PERSON] needs some help.\nYes, someone helps physically."
 
 
 @pytest.mark.parametrize("lang,reply", [("en", "What help is needed, and how often?"),
@@ -325,7 +333,8 @@ def test_unknown_stays_unknown_and_review_rejects_late_turn(interview, monkeypat
     assert late.status_code == 409
 
 
-def test_clarification_cannot_complete_even_with_all_structured_fields(interview, monkeypatch):
+@pytest.mark.parametrize("action", ["clarify", "save", "answer_question", "unknown"])
+def test_model_action_cannot_hold_a_complete_answer_on_the_same_question(interview, monkeypatch, action):
     client, session, headers = interview
     current = client.post(f"/api/assessment/{session['id']}/ready", headers=headers,
                           json={"revision": 0, "command_id": "ready"}).json()
@@ -334,14 +343,15 @@ def test_clarification_cannot_complete_even_with_all_structured_fields(interview
                      frequency="not_applicable", reason="Manages without help", source="relative",
                      tasks={key: "independent" for key in assessment.QUESTIONS["dressing"].subtasks})
     monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
-        action="clarify", reply="You also mentioned reminders. Could you explain?", facts=complete))
+        action=action, reply="Could you explain?", facts=complete))
     response = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
-        json={"revision": current["revision"], "command_id": "still-unclear", "text": "Reported independent, but reminders may be necessary."})
+        json={"revision": current["revision"], "command_id": "clear", "text": "I manage all of it on my own."})
     assert response.status_code == 200
     state = response.json()["session"]
-    assert state["question_id"] == "dressing" and state["phase"] == "interview"
-    assert state["answers"]["dressing"]["status"] == "partial"
-    assert "Could you explain?" in response.json()["reply"]
+    assert state["question_id"] == "body_care" and state["phase"] == "interview"
+    assert state["answers"]["dressing"]["status"] == "pending_review"
+    assert state["interview_state"] == "question" and not state["clarification_used"]
+    assert response.json()["reply"] == assessment.QUESTIONS["body_care"].prompt.en
 
 
 def test_browser_language_racing_provider_result_rejects_stale_reply(interview, monkeypatch):
@@ -394,9 +404,13 @@ def test_successful_no_fact_turn_refreshes_activity_and_cache_lifetime(monkeypat
     conversation = chat.Conversation()
     request = chat.TurnRequest(revision=snapshot.revision, command_id="successful-turn", text="Could you explain?")
     response = conversation.turn(snapshot.id, created.access_token, request)
-    assert response.session.revision == snapshot.revision
+    assert response.session.revision == snapshot.revision + int(start_ready)
     assert response.session.expires_in_seconds == 30
-    assert response.session.answers == {}
+    if start_ready:
+        assert response.session.interview_state == "clarification"
+        assert response.session.answers["dressing"].facts.ability is None
+    else:
+        assert response.session.answers == {}
     assert conversation._turns[snapshot.id].expires_at == 150
     now[0] = 140
     assert store.get(snapshot.id, created.access_token).expires_in_seconds == 10
@@ -527,8 +541,8 @@ def test_provider_errors_are_actionable_without_echoing_provider_content(monkeyp
     assert "synthetic-private-provider-content" not in failure.value.detail
 
 
-@pytest.mark.parametrize("lang,prefix", [("en", "Let me make sure I understood."), ("de", "Damit ich es richtig verstehe:")])
-def test_rejected_model_facts_ask_for_clarification_instead_of_failing(interview, monkeypatch, lang, prefix):
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_rejected_model_facts_ask_once_then_advance_as_unknown(interview, monkeypatch, lang):
     client, session, headers = interview
     if lang != session["lang"]:
         session = client.post(f"/api/assessment/{session['id']}/language", headers=headers,
@@ -543,8 +557,14 @@ def test_rejected_model_facts_ask_for_clarification_instead_of_failing(interview
                          json={"revision": current["revision"], "command_id": "contradiction", "text": "She does it alone but I help."})
     assert result.status_code == 200
     body = result.json()
-    assert body["reply"].startswith(prefix) and "noted" not in body["reply"]
-    assert body["session"]["answers"] == {} and body["session"]["revision"] == current["revision"]
+    assert body["reply"] == chat._FOLLOW_UPS["ability"][int(lang == "en")]
+    assert body["session"]["clarification_used"] is True
+    assert body["session"]["answers"]["dressing"]["facts"]["ability"] is None
+    assert body["session"]["revision"] == current["revision"] + 1
+    second = _turn(client, session, headers, body["session"], "Still the same answer.", "contradiction-again").json()
+    assert second["session"]["question_id"] == "body_care"
+    assert second["session"]["answers"]["dressing"]["status"] == "unknown"
+    assert second["session"]["answers"]["dressing"]["facts"]["physical_help"] is None
 
 
 def test_provider_failures_carry_a_reason_code(interview, monkeypatch):
@@ -642,3 +662,152 @@ def test_tool_schema_is_flat_for_small_models():
 def test_lenient_parse_unwraps_a_facts_object():
     proposal = chat._parse_proposal(json.dumps({"action": "save", "facts": {"Facts": {"ability": "independent", "source": "relative"}}}))
     assert proposal.facts.ability == "independent" and proposal.facts.source == "relative"
+
+
+def test_clear_clarification_merges_facts_and_advances(interview, monkeypatch):
+    client, session, headers = interview
+    current = _start(client, session, headers, "About me")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    proposals = iter([
+        chat.Proposal(action="clarify", facts=Facts(ability="partial", physical_help=True)),
+        chat.Proposal(action="clarify", facts=Facts.model_validate({
+            **{key: None for key in Facts.model_fields}, "frequency": "daily", "reason": "Stiff fingers"})),
+    ])
+    monkeypatch.setattr(chat, "propose", lambda *_: next(proposals))
+    first = _turn(client, session, headers, current, "I need hands-on help with buttons.", "first").json()
+    assert first["session"]["interview_state"] == "clarification"
+    assert first["reply"] == "How often do you need this help?"
+    assert first["session"]["active_prompt"]["en"] == first["reply"]
+    second = _turn(client, session, headers, first["session"], "Every day because my fingers are stiff.", "second").json()
+    state = second["session"]
+    assert state["question_id"] == "body_care" and state["interview_state"] == "question"
+    answer = state["answers"]["dressing"]
+    assert answer["status"] == "pending_review" and not answer["confirmed"]
+    assert answer["facts"]["ability"] == "partial" and answer["facts"]["physical_help"] is True
+    assert answer["facts"]["frequency"] == "daily" and answer["facts"]["reason"] == "Stiff fingers"
+
+
+def test_language_polling_and_recreated_conversation_cannot_reset_clarification(interview, monkeypatch):
+    client, session, headers = interview
+    current = _start(client, session, headers, "About my mother")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="clarify", facts=Facts()))
+    first = _turn(client, session, headers, current, "It depends.", "first").json()
+    assert first["reply"].startswith("Does your mother")
+    polled = client.get(f"/api/assessment/{session['id']}", headers=headers).json()
+    assert polled["active_prompt"] == first["session"]["active_prompt"]
+    changed = client.post(f"/api/assessment/{session['id']}/language", headers=headers,
+        json={"revision": polled["revision"], "command_id": "de", "lang": "de"}).json()
+    assert changed["clarification_used"] and changed["active_prompt"] == polled["active_prompt"]
+    assert chat.current_question(chat.SessionSnapshot.model_validate(changed)) == polled["active_prompt"]["de"]
+    # Only the ephemeral reply cache is replaced, as during cache cleanup.
+    import app.conversation_api as route
+    monkeypatch.setattr(route, "conversation", chat.Conversation())
+    second = _turn(client, session, headers, changed, "Das kann ich nicht erklären.", "second").json()
+    assert second["session"]["question_id"] == "body_care"
+    assert second["session"]["subject"] == {"kind": "other", "relation": "mother"}
+    answer = second["session"]["answers"]["dressing"]
+    assert answer["status"] == "unknown" and answer["facts"]["source"] == "relative"
+    assert "Rückfrage" in answer["facts"]["unknown_reason"]
+    assert second["reply"] == second["session"]["active_prompt"]["de"]
+
+
+@pytest.mark.parametrize("second_action", ["clarify", "check_subject"])
+def test_helper_or_subject_checks_share_the_single_clarification_budget(interview, monkeypatch, second_action):
+    client, session, headers = interview
+    current = _start(client, session, headers, "About me")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="clarify", facts=Facts(ability="partial")))
+    first = _turn(client, session, headers, current, "A little help.", "first").json()
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action=second_action, facts=Facts(ability="independent")))
+    second = _turn(client, session, headers, first["session"], "My daughter does that herself.", "second").json()
+    assert second["session"]["question_id"] == "body_care"
+    assert not second["session"]["subject_check"] and not second["session"]["clarification_used"]
+    assert second["session"]["answers"]["dressing"]["status"] == "unknown"
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_fsm_always_finishes_all_questions_and_requires_review_before_report(interview, monkeypatch, lang):
+    client, session, headers = interview
+    if lang == "de":
+        session = client.post(f"/api/assessment/{session['id']}/language", headers=headers,
+            json={"revision": 0, "command_id": "de", "lang": "de"}).json()
+    current = _start(client, session, headers, "About my mother")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    calls = []
+    def unclear(snapshot, _):
+        calls.append((snapshot.question_id, snapshot.clarification_used))
+        return chat.Proposal(action="clarify", reply="Ask this again forever?", facts=Facts())
+    monkeypatch.setattr(chat, "propose", unclear)
+    base = f"/api/assessment/{session['id']}"
+    for section in assessment.SECTIONS:
+        for question in section.questions:
+            assert current["question_id"] == question.id and not current["clarification_used"]
+            for attempt in (0, 1):
+                response = _turn(client, session, headers, current,
+                    f"Unclear fictional answer {attempt}.", f"{question.id}-{attempt}")
+                assert response.status_code == 200
+                body = response.json()
+                current = body["session"]
+                if attempt == 0:
+                    assert current["question_id"] == question.id and current["clarification_used"]
+                else:
+                    assert current["question_id"] != question.id and not current["clarification_used"]
+                    assert current["answers"][question.id]["status"] == "unknown"
+        assert current["phase"] == current["interview_state"] == "section_review"
+        assert client.get(base + "/report", headers=headers).status_code == 409
+        if section == assessment.SECTIONS[0]:
+            # Only an explicit user repeat starts a fresh budget for selected activities.
+            current = client.post(base + "/repeat-section", headers=headers, json={
+                "revision": current["revision"], "command_id": "repeat", "section_id": section.id,
+                "question_ids": ["body_care"]}).json()
+            assert current["question_id"] == "body_care" and not current["clarification_used"]
+            assert "dressing" in current["answers"] and "body_care" not in current["answers"]
+            for attempt in (0, 1):
+                current = _turn(client, session, headers, current, "Still unclear.", f"repeat-{attempt}").json()["session"]
+            assert current["phase"] == "section_review"
+        current = client.post(base + "/confirm-section", headers=headers, json={
+            "revision": current["revision"], "command_id": "confirm-" + section.id, "section_id": section.id}).json()
+    assert current["phase"] == current["interview_state"] == "completed"
+    assert len(calls) == 18  # 8 activities x 2 replies, plus the user's selected repeat.
+    assert all(answer["confirmed"] and answer["status"] == "unknown" for answer in current["answers"].values())
+    assert client.get(base + "/report", headers=headers).content.startswith(b"%PDF")
+    estimate = client.get(base + "/estimate", headers=headers).json()
+    assert estimate["total_hours"] == 0 and estimate["counted_questions"] == 0
+
+
+@pytest.mark.parametrize("raw", ["not JSON", "[]", '{"facts": {"ability": "unrecognised"}}'])
+def test_unusable_received_model_output_is_bounded_by_the_fsm(interview, monkeypatch, raw):
+    client, session, headers = interview
+    current = _start(client, session, headers, "About me")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat.chat_providers, "call_tool", lambda *_: raw)
+    for attempt in (0, 1):
+        result = _turn(client, session, headers, current, "A fictional unclear reply.", f"bad-output-{attempt}")
+        assert result.status_code == 200
+        current = result.json()["session"]
+    assert current["question_id"] == "body_care" and current["answers"]["dressing"]["status"] == "unknown"
+
+
+def test_explicit_unknown_does_not_claim_a_clarification_was_asked(interview, monkeypatch):
+    client, session, headers = interview
+    current = _start(client, session, headers, "About me")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="unknown", facts=Facts()))
+    body = _turn(client, session, headers, current, "I don't know.", "unknown").json()
+    assert body["session"]["question_id"] == "body_care"
+    assert body["session"]["answers"]["dressing"]["facts"]["unknown_reason"] == "The respondent could not provide this information."
+
+
+def test_missing_provider_tool_call_also_uses_the_bounded_fsm(interview, monkeypatch):
+    client, session, headers = interview
+    current = _start(client, session, headers, "About me")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    def wrong_format(*_):
+        raise ValueError("Synthetic missing tool call; never log this content")
+    monkeypatch.setattr(chat.chat_providers, "call_tool", wrong_format)
+    for attempt in (0, 1):
+        response = _turn(client, session, headers, current, "A fictional answer.", f"bad-tool-{attempt}")
+        assert response.status_code == 200
+        current = response.json()["session"]
+    assert current["question_id"] == "body_care" and current["answers"]["dressing"]["status"] == "unknown"

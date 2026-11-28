@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from app import assessment
 from app.assessment import AssessmentError, AssessmentStore, QUESTIONS
 from app.assessment_api import router
-from app.assessment_models import Facts
+from app.assessment_models import Facts, Localized
 from app.assessment_report import build_assessment_pdf
 
 
@@ -401,3 +401,38 @@ def test_http_repeat_authentication_validation_review_gate_and_final_section(cli
         "revision": snapshot.revision, "command_id": "final-confirm", "section_id": "everyday_support"})
     assert response.status_code == 200 and response.json()["phase"] == "completed"
     assert client.get(base + "/report", headers=headers).status_code == 200
+
+
+def test_concurrent_fsm_retries_spend_one_clarification_and_advance_once():
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    prompt = Localized(de="Welche Hilfe brauchen Sie?", en="What help do you need?")
+    for command in ("answer", "clarification-answer"):
+        revision = snapshot.revision
+        def apply(_):
+            return store.interview_turn(snapshot.id, token, revision, command, "dressing",
+                Facts(ability="partial", source="self", source_quote="Fictional unclear answer."), prompt)
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(apply, range(6)))
+        assert {result.revision for result in results} == {revision + 1}
+        snapshot = store.get(snapshot.id, token)
+        assert snapshot.question_id == ("dressing" if command == "answer" else "body_care")
+    assert snapshot.answers["dressing"].status == "unknown"
+    assert snapshot.interview_state == "question" and not snapshot.clarification_used
+
+
+def test_competing_fsm_commands_cannot_consume_both_answers_at_one_revision():
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    prompt = Localized(de="Schaffen Sie das allein?", en="Do you manage alone?")
+    def apply(index):
+        try:
+            return store.interview_turn(snapshot.id, token, snapshot.revision, f"different-{index}",
+                "dressing", Facts(source="self", source_quote="Fictional answer."), prompt).revision
+        except AssessmentError as error:
+            return error.status_code
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(apply, range(6)))
+    assert results.count(snapshot.revision + 1) == 1 and results.count(409) == 5
+    current = store.get(snapshot.id, token)
+    assert current.question_id == "dressing" and current.clarification_used

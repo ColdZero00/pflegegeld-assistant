@@ -79,6 +79,7 @@ export default function AssessmentApp() {
     if (next.phase === "section_review") return t.reviewIntro;
     if (next.phase === "completed") return t.complete;
     if (next.phase === "awaiting_ready") return next.subject?.kind === "other" ? t.askWho : t.greeting;
+    if (next.active_prompt) return next.active_prompt[lang];
     return next.sections.flatMap((s) => s.questions).find((q) => q.id === next.question_id)?.prompt[lang] ?? t.greeting;
   }, [lang, t]);
   const reset = useCallback(() => {

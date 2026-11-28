@@ -8,6 +8,7 @@ Ability = Literal["independent", "partial", "dependent", "unknown"]
 Frequency = Literal["daily", "weekly", "occasional", "not_applicable", "unknown"]
 Source = Literal["self", "relative", "caregiver", "unknown"]
 Phase = Literal["awaiting_ready", "interview", "section_review", "completed"]
+InterviewState = Literal["subject", "question", "clarification", "section_review", "completed"]
 
 
 class Model(BaseModel):
@@ -85,6 +86,10 @@ class SessionSnapshot(Model):
     subject: Subject | None = None
     # True while the assistant asks who the answers are about after an inconsistency.
     subject_check: bool = False
+    # Server-owned conversational FSM; language/poll/retry never reset its budget.
+    interview_state: InterviewState = "subject"
+    clarification_used: bool = False
+    active_prompt: Localized | None = None
 
 
 class StartRequest(Model):

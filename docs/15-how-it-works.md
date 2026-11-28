@@ -13,16 +13,22 @@ The assistant interviews the family beforehand, by voice or text. It records onl
 ## The flow
 
 ```text
-Start (consent) -> "ready?" (decided locally, no AI)
+Start (consent) -> choose who the interview is about (locally, no AI)
   -> 8 questions in 2 sections, one short question per turn
        answer by voice (recorded in the browser) or by typing
        -> speech-to-text -> privacy filter -> chat model proposes facts
-       -> backend validates and stores them in RAM, then asks the next missing item
+       -> backend validates and stores them in RAM
+       -> clear: next activity; unclear: ONE clarification for the whole activity
+       -> after that reply: next activity, recording unknown if still unclear
   -> section review after each section: user confirms or repeats questions
   -> estimate (hours, band, official level) + PDF report + delete session
 ```
 
-The **backend owns the interview**. The AI may only propose facts and phrase one question. It can never move to the next question, approve a section, set hours or finish the report.
+The **backend owns the interview**. The AI only extracts proposed facts. The server supplies all questions and enforces the finite state machine in `AssessmentStore.interview_turn`: a complete answer advances even if the model requests more clarification. Missing or contradictory facts get at most one follow-up per activity, then become unknown if unresolved. Explicit "I don't know" answers can advance immediately. Supported partial observations remain attached to unknown entries; missing facts are never guessed.
+
+Helper and person checks share that same single follow-up budget. Confirming a different person explicitly restarts a new interview and clears earlier facts. Section review still requires the user's confirmation before the final report. Only choosing **Repeat these steps** starts a fresh attempt at selected activities.
+
+`SessionSnapshot.interview_state` exposes `subject`, `question`, `clarification`, `section_review` or `completed`. `clarification_used` and the bilingual `active_prompt` come from the RAM session, so retries, cache cleanup, polling and language changes cannot reset the limit or repeat the main question during clarification. Transport, privacy-filter and recognition failures leave this state unchanged. A received but malformed extraction is treated as unclear, within the same limit.
 
 ## Components
 
@@ -31,7 +37,7 @@ The **backend owns the interview**. The AI may only propose facts and phrase one
 | Frontend | `frontend/src/AssessmentApp.tsx` (voice conversation), `FormAssessmentApp.tsx` (typed form, `/?demo=forms`), `EstimateCard.tsx` | React + Vite + TypeScript. Served by FastAPI after `npm run build` |
 | Interview state | `backend/app/assessment.py` | 8 questions (`SECTIONS`), required fields, phases, revisions, review/repeat, RAM sessions with expiry |
 | Data contract | `backend/app/assessment_models.py` | `Facts`, `Answer`, `SessionSnapshot`. Mirrored in `frontend/src/assessmentTypes.ts` |
-| Conversation | `backend/app/conversation.py` | Prompt, one tool call per turn, tolerant parsing, follow-up questions, readiness detection |
+| Conversation | `backend/app/conversation.py` | Facts-only prompt, one tool call per turn, tolerant parsing, fixed localized questions, subject detection |
 | Chat providers | `backend/app/chat_providers.py` | OpenAI, Claude, or a local OpenAI-compatible server (Ollama + Qwen) |
 | Speech-to-text | `backend/app/transcription.py` | Local faster-whisper or OpenAI |
 | Voice | `backend/app/synthesis.py`, `voice_providers.py` | ElevenLabs (exact letter timing), OpenAI TTS or Piper (approximate timing), or the browser's voice |
@@ -89,6 +95,6 @@ Every command carries a `revision` and a `command_id`, so retries and stale requ
 
 ## Tests
 
-- **Backend:** `pytest` in `backend/tests`, 225 tests. They cover the interview gates, privacy routing, every provider protocol (mocked), rules and bands, the PDF and the demo case.
+- **Backend:** `pytest` in `backend/tests`. Covers the bounded interview FSM (including all eight unclear activities, repeats, retries and language changes), review gates, privacy routing, provider protocols (mocked), rules and bands, the PDF and the demo case.
 - **Frontend:** checks for the speech, recorder and playback logic.
 - **CI:** runs both, plus a Windows syntax check of all PowerShell scripts.

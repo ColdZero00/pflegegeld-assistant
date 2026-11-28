@@ -42,9 +42,11 @@ def main() -> int:
         return 1
 
     from app import assessment, chat_providers, conversation
+    from app.assessment_models import Subject
     store = assessment.AssessmentStore()
     created = store.create("de")
-    snapshot = store.ready(created.session.id, created.access_token, 0, "ready")
+    snapshot = store.choose_subject(created.session.id, created.access_token, 0, "subject",
+                                    Subject(kind="other", relation="mother"), True)
     session = store._sessions[created.session.id]
     for section_index, section in enumerate(assessment.SECTIONS):
         for question_index, item in enumerate(section.questions):
@@ -53,9 +55,12 @@ def main() -> int:
     snapshot = store.get(created.session.id, created.access_token)
     question = assessment.QUESTIONS[snapshot.question_id]
     context = {"phase": snapshot.phase, "lang": snapshot.lang, "question": question.model_dump(),
+               "subject": {"about": "another person", "phrase": "Ihre Mutter", "relation": "mother"},
+               "interview_state": snapshot.interview_state, "clarifications_remaining": 1,
+               "active_prompt": conversation.current_question(snapshot),
                "missing_fields": snapshot.missing_fields, "next_observation": conversation.next_observation(snapshot),
                "known_facts": "{}"}
-    tool = {"name": "record_interview_turn", "description": "Propose supported observations or one clarification.",
+    tool = {"name": "record_interview_turn", "description": "Extract supported observations. The server controls questions and transitions.",
             "parameters": conversation.tool_schema()}
     for attempt in (1, 2):
         start = time.perf_counter()
@@ -65,8 +70,8 @@ def main() -> int:
             seconds = time.perf_counter() - start
             print(f"\nAttempt {attempt}: {seconds:.1f} s\nRaw arguments:\n{raw[:2000]}")
             try:
-                proposal = conversation.Proposal.model_validate_json(raw)
-                print("Backend ACCEPTS it:", proposal.action, "|", proposal.reply)
+                proposal = conversation._parse_proposal(raw)
+                print("Backend ACCEPTS it:", proposal.action, "|", proposal.facts.model_dump(exclude_none=True))
             except Exception as error:  # noqa: BLE001
                 print("Backend REJECTS it:", type(error).__name__, str(error)[:1500])
         except httpx.HTTPStatusError as error:

@@ -161,6 +161,7 @@ class _Session:
     # Who the answers are about; chosen before the interview starts.
     subject: Subject | None = None
     subject_check: bool = False
+    clarification_prompt: Localized | None = None
 
 
 def _validated_facts(value: Facts | dict) -> Facts:
@@ -310,7 +311,14 @@ class AssessmentStore:
                                missing_fields=missing,
                                expires_in_seconds=max(0, math.ceil(session.expires_at - self._clock())),
                                subject=session.subject.model_copy() if session.subject else None,
-                               subject_check=session.subject_check)
+                               subject_check=session.subject_check,
+                               interview_state=("subject" if session.phase == "awaiting_ready" else
+                                   "clarification" if question and session.clarification_prompt else
+                                   "question" if question else session.phase),
+                               clarification_used=bool(question and session.clarification_prompt),
+                               active_prompt=(session.clarification_prompt.model_copy() if question and session.clarification_prompt else
+                                   Localized(de=prompt_for(question.id, session.subject, "de"),
+                                             en=prompt_for(question.id, session.subject, "en")) if question else None))
 
     def get(self, session_id: str, token: str) -> SessionSnapshot:
         with self._lock:
@@ -396,6 +404,7 @@ class AssessmentStore:
                 session.answers = {}
                 session.section_index = session.question_index = 0
                 session.repeat_question_indices = None
+                session.clarification_prompt = None
         return self._mutate(session_id, token, revision, command_id, "resolve_subject",
                             {"subject": subject.model_dump(), "restart": restart}, action)
 
@@ -418,6 +427,8 @@ class AssessmentStore:
         session.answers[answer.question_id] = answer
         if answer.status == "partial":
             return
+        session.clarification_prompt = None
+        session.subject_check = False
         if session.repeat_question_indices is not None:
             session.repeat_question_indices.pop(0)
             if session.repeat_question_indices:
@@ -459,6 +470,67 @@ class AssessmentStore:
             self._advance(session, _answer(question_id, combined))
         return self._mutate(session_id, token, revision, command_id, "unknown",
                             {"question_id": question_id, "facts": facts.model_dump(exclude_unset=True)}, action)
+
+    def interview_turn(self, session_id: str, token: str, revision: int, command_id: str,
+                       question_id: str, facts: Facts, clarification: Localized, *,
+                       force_unclear: bool = False, explicit_unknown: bool = False,
+                       check_subject: bool = False) -> SessionSnapshot:
+        """Atomic FSM: clear -> next; unclear -> clarify once -> unknown + next.
+
+        The LLM's action/reply never controls progression. Unspecified facts stay
+        unspecified; missing observations are not fabricated to finish a question.
+        """
+        proposed = _validated_facts(facts.model_dump(exclude_none=True))
+        def action(session):
+            self._check_question(session, question_id)
+            previous = session.answers.get(question_id)
+            try:
+                combined = _merge(previous.facts if previous else None, proposed)
+                candidate = _answer(question_id, combined)
+            except AssessmentError as error:
+                if error.status_code != 422:
+                    raise
+                # Retain previously supported observations; rejected proposals
+                # cannot silently overwrite them or buy another clarification.
+                combined = previous.facts.model_copy(deep=True) if previous else Facts()
+                for key in ("source", "source_quote"):
+                    value = getattr(proposed, key)
+                    if value:
+                        combined = combined.model_copy(update={key: value})
+                candidate = Answer(question_id=question_id, facts=combined, status="partial")
+            if force_unclear:
+                # Identity/helper ambiguity makes the proposed abilities unsafe
+                # to stage, even if the model calls them complete/independent.
+                combined = previous.facts.model_copy(deep=True) if previous else Facts()
+                combined = combined.model_copy(update={key: getattr(proposed, key)
+                    for key in ("source", "source_quote") if getattr(proposed, key)})
+                candidate = Answer(question_id=question_id, facts=combined, status="partial")
+            if not force_unclear and not explicit_unknown and candidate.status != "partial":
+                self._advance(session, candidate)
+                return
+            if explicit_unknown or session.clarification_prompt is not None:
+                reason = combined.unknown_reason if explicit_unknown else None
+                if not reason:
+                    if explicit_unknown:
+                        reason = ("Die befragte Person konnte dazu keine Angabe machen." if session.lang == "de" else
+                                  "The respondent could not provide this information.")
+                    else:
+                        reason = ("Die Antwort blieb nach einer Rückfrage unklar." if session.lang == "de" else
+                                  "The answer remained unclear after one clarification.")
+                unknown = combined.model_copy(update={"ability": "unknown", "unknown_reason": reason,
+                                                       "source": combined.source or "unknown"})
+                self._advance(session, _answer(question_id, unknown))
+                return
+            # Exactly one pending clarification is stored in the authoritative
+            # session, rather than a conversation cache that can be evicted.
+            if candidate.facts.model_dump(exclude_none=True):
+                session.answers[question_id] = candidate.model_copy(update={"status": "partial"})
+            session.clarification_prompt = clarification.model_copy(deep=True)
+            session.subject_check = check_subject
+        return self._mutate(session_id, token, revision, command_id, "interview-turn",
+            {"question_id": question_id, "facts": proposed.model_dump(exclude_unset=True),
+             "clarification": clarification.model_dump(), "force_unclear": force_unclear,
+             "explicit_unknown": explicit_unknown, "check_subject": check_subject}, action)
 
     def confirm_section(self, session_id: str, token: str, revision: int, command_id: str,
                         section_id: str, corrections: dict[str, Facts] | None = None) -> SessionSnapshot:
@@ -519,6 +591,8 @@ class AssessmentStore:
             session.repeat_question_indices = indices
             session.question_index = indices[0]
             session.phase = "interview"
+            session.clarification_prompt = None
+            session.subject_check = False
 
         return self._mutate(session_id, token, revision, command_id, "repeat-section",
                             {"section_id": section_id, "question_ids": sorted(requested)}, action)

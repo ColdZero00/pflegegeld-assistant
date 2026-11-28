@@ -110,6 +110,8 @@ def test_external_chat_uses_the_privacy_filter(monkeypatch):
 
 def test_config_flags_follow_the_profile(monkeypatch):
     client = TestClient(app)
+    # This case exercises a missing OPF, independent of the developer's .env/assets.
+    monkeypatch.setattr(settings, "privacy_filter_checkpoint", "")
     monkeypatch.setattr(settings, "ai_profile", "local")
     body = client.get("/api/assessment/config").json()
     assert body["assistant_available"] is True and body["privacy_filter_configured"] is False
