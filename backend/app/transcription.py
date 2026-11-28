@@ -15,6 +15,7 @@ from pathlib import Path
 from threading import Lock, RLock
 import time
 
+from . import debug_log
 from .assessment import AssessmentError
 from .config import settings
 from .conversation import TurnResponse
@@ -104,10 +105,11 @@ def _get_model():
     device = getattr(settings, "speech_device", "cpu")
     key = (str(directory), device)
     if _model is None or key != _model_key:
-        from faster_whisper import WhisperModel
-        _model = WhisperModel(str(directory), device=device,
-                              compute_type="int8" if device == "cpu" else "float16",
-                              local_files_only=True, cpu_threads=4, num_workers=1)
+        with debug_log.step("asr_model_load"):
+            from faster_whisper import WhisperModel
+            _model = WhisperModel(str(directory), device=device,
+                                  compute_type="int8" if device == "cpu" else "float16",
+                                  local_files_only=True, cpu_threads=4, num_workers=1)
         _model_key = key
     return _model
 
@@ -151,10 +153,16 @@ def _transcribe_local(data: bytes, lang: str) -> str:
     if not _inference.acquire(blocking=False):
         raise AssessmentError(429, "Speech recognition is busy. Please try again in a moment.", "speech_busy")
     waveform = None
+    inference = None
     try:
         _checkpoint()  # Fail before imports/decoding when local assets are absent.
-        waveform = _decode(data)
-        segments, _ = _get_model().transcribe(waveform, language=lang, beam_size=3,
+        with debug_log.step("asr_decode"):
+            waveform = _decode(data)
+        debug_log.note(audio_seconds=round(len(waveform) / SAMPLE_RATE, 2))
+        model = _get_model()
+        # faster-whisper decodes lazily: most of the work happens while iterating.
+        inference = debug_log.Timer("asr_inference")
+        segments, _ = model.transcribe(waveform, language=lang, beam_size=3,
             vad_filter=True, condition_on_previous_text=False, log_progress=False)
         parts = []
         total = 0
@@ -169,6 +177,7 @@ def _transcribe_local(data: bytes, lang: str) -> str:
                 raise AssessmentError(422, "Please record a shorter answer or type it instead.", "too_long")
             if part:
                 parts.append(part)
+        inference.stop()
         text = " ".join(parts).strip()
         if not text:
             # Voice activity was detected but nothing usable was recognised:
@@ -177,7 +186,9 @@ def _transcribe_local(data: bytes, lang: str) -> str:
                 raise AssessmentError(422, "The speech could not be understood. Please repeat your answer clearly.", "not_understood")
             raise AssessmentError(422, "No speech was found. Please record your answer again.", "no_speech")
         return text
-    except AssessmentError:
+    except AssessmentError as error:
+        if inference is not None:
+            inference.stop(error)
         raise
     except (ImportError, ModuleNotFoundError):
         raise AssessmentError(503, "Local speech recognition is not installed. Please type your answer.", "speech_unavailable") from None
@@ -185,6 +196,8 @@ def _transcribe_local(data: bytes, lang: str) -> str:
         # Decoder/framework errors can contain file paths, audio metadata or text.
         raise AssessmentError(422, "This recording could not be recognised. Please record it again or type your answer.", "not_understood") from None
     finally:
+        if inference is not None:
+            inference.stop()
         waveform = None
         _inference.release()
 

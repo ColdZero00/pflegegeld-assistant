@@ -16,6 +16,8 @@ from .transcription_api import router as transcription_router
 from .synthesis_api import router as synthesis_router
 from .transcription import audio_turns
 from .config import settings
+from .debug_api import router as debug_router
+from .debug_log import TimingMiddleware
 from .sharing import demo_access_guard
 
 
@@ -49,6 +51,7 @@ app.include_router(assessment_router)
 app.include_router(conversation_router)
 app.include_router(transcription_router)
 app.include_router(synthesis_router)
+app.include_router(debug_router)
 app.middleware("http")(demo_access_guard)
 
 
@@ -61,6 +64,10 @@ async def private_api_responses(request: Request, call_next):
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Permissions-Policy"] = "on-device-speech-recognition=(self)"
     return response
+
+
+# Outermost, so total time includes every other middleware.
+app.add_middleware(TimingMiddleware)
 
 
 @app.exception_handler(RequestValidationError)

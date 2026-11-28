@@ -14,6 +14,7 @@ import re
 import tempfile
 from threading import RLock
 
+from . import debug_log
 from .config import settings
 from .privacy import redact
 
@@ -159,8 +160,14 @@ def sanitize_for_external(text: str) -> str:
         raise PrivacyBlocked("privacy_text_too_long")
     try:
         # Serialize model construction and inference, not just the model cache.
-        with _lock:
-            safe = _rebuild(text, _detector().redact(text))
+        # privacy_filter includes privacy_filter_wait (time queued behind other requests).
+        with debug_log.step("privacy_filter"):
+            with debug_log.step("privacy_filter_wait"):
+                _lock.acquire()
+            try:
+                safe = _rebuild(text, _detector().redact(text))
+            finally:
+                _lock.release()
     except PrivacyBlocked:
         raise
     except Exception:

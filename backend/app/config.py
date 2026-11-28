@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     openai_tts_voice: str = "alloy"
     piper_voice_de: str = ""
     piper_voice_en: str = ""
+
+    # Content-free timing/failure log (see app/debug_log.py); relative paths are from the repo root.
+    debug_timing: bool = True
+    debug_timing_console: bool = True
+    debug_log_path: str = "logs/timing.jsonl"
     rules_dir: Path = REPO_ROOT / "rules"
     demo_dir: Path = REPO_ROOT / "demo"
     frontend_dist: Path = REPO_ROOT / "frontend" / "dist"

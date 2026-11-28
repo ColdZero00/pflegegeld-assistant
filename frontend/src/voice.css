@@ -25,6 +25,10 @@
 .voice-thinking { margin-top:22px; font-size:.8rem; color:var(--voice-muted); }
 .voice-mode-note { font-size:.73rem; color:var(--voice-muted); margin-top:22px; }
 .voice-composer { width:min(580px,100%); padding:20px 30px 50px; text-align:center; }
+.voice-choices { display:flex; justify-content:center; flex-wrap:wrap; gap:10px; margin:18px 0 4px; }
+.voice-choices button { border:1px solid #cfdccb; background:#fffefa; color:#23473e; border-radius:999px; padding:9px 18px; font-size:.95rem; cursor:pointer; }
+.voice-choices button:hover:not(:disabled) { background:#eef4ea; }
+.voice-choices button:disabled { opacity:.5; cursor:default; }
 .voice-mic { width:76px; height:76px; padding:23px; margin:0 auto; border-radius:46% 54% 58% 42% / 52% 39% 61% 48%; border:0; color:white; background:#287c50; box-shadow:0 5px 25px #23473e15; animation:voice-bubble 8s ease-in-out infinite; }
 .voice-mic.recording { color:#a04c36; background:#fff2ec; border-color:#e6b9a8; box-shadow:0 0 0 9px #a04c3608; }
 .voice-mic svg { display:block; width:28px; height:28px; }
@@ -72,3 +76,9 @@
 @media (max-width:600px) { .voice-stage { padding:12svh 25px 25px; } .voice-composer { padding:10px 20px 30px; } .voice-review { padding:24px 18px; } .voice-subtitles { font-size:1.45rem; } .voice-close { top:12px; right:14px; } }
 @media (prefers-reduced-motion:reduce) { .voice-app *, .voice-app *::before, .voice-app *::after { animation:none !important; transition:none !important; } }
 @media (prefers-reduced-motion:reduce) { .voice-subtitle-letter { opacity:1 !important; } }
+.voice-debug { position:fixed; left:10px; bottom:10px; z-index:5; max-width:min(560px,calc(100% - 20px)); font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; color:#23473e; }
+.voice-debug button { border:1px solid #dce4d7; background:#fffefa; border-radius:8px; padding:3px 8px; font-size:11px !important; color:var(--voice-muted); }
+.voice-debug ol { list-style:none; margin:6px 0 0; padding:8px 10px; max-height:40svh; overflow-y:auto; background:#fffefaf2; border:1px solid #dce4d7; border-radius:10px; box-shadow:0 6px 25px #23473e18; }
+.voice-debug li { padding:2px 0; border-bottom:1px solid #eef2ea; overflow-wrap:anywhere; }
+.voice-debug li.bad { color:#9a4837; }
+.voice-debug small { color:var(--voice-muted); }

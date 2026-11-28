@@ -10,6 +10,7 @@ import re
 
 import httpx
 
+from . import debug_log
 from .config import settings
 
 
@@ -40,6 +41,14 @@ def _json_from_text(text: str) -> str:
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
+def _note_usage(body) -> None:
+    """Token counts only (no content) for the timing log; see docs/17-timing-logs.md."""
+    usage = body.get("usage") if isinstance(body, dict) else None
+    if isinstance(usage, dict):
+        debug_log.note(openai_prompt_tokens=int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0),
+                       openai_completion_tokens=int(usage.get("completion_tokens") or usage.get("output_tokens") or 0))
+
+
 def _openai_compatible(url: str, headers: dict, model: str, system: str, user: str, tool: dict,
                        timeout: float, local: bool) -> str:
     payload = {
@@ -58,6 +67,7 @@ def _openai_compatible(url: str, headers: dict, model: str, system: str, user: s
         response = client.post(url, headers={**headers, "Content-Type": "application/json"}, json=payload)
         response.raise_for_status()
         body = response.json()
+    _note_usage(body)
     message = body["choices"][0]["message"]
     calls = message.get("tool_calls") or []
     if calls:
@@ -84,6 +94,7 @@ def _anthropic(system: str, user: str, tool: dict) -> str:
             "Content-Type": "application/json"}, json=payload)
         response.raise_for_status()
         body = response.json()
+    _note_usage(body)
     uses = [block for block in body.get("content", []) if block.get("type") == "tool_use"]
     if len(uses) != 1 or uses[0].get("name") != tool["name"]:
         raise ValueError("Unexpected provider output")

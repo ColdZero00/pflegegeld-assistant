@@ -24,6 +24,7 @@ from reportlab.platypus import (KeepTogether, PageBreak, Paragraph, SimpleDocTem
 from .assessment import AssessmentError
 from .assessment_models import SessionSnapshot
 from .assessment_rules import Estimate, estimate
+from .subject import is_self, relation_of
 
 TASK_LABELS = {
     "select_clothes": ("Kleidung auswählen", "Choose clothes"),
@@ -131,6 +132,18 @@ def _band_bar(result: Estimate, de: bool, width: float) -> Drawing:
     return drawing
 
 
+
+def _subject_line(session, choose) -> str:
+    """Who the answers describe and who gave them (relationship only, never a name)."""
+    if is_self(session.subject):
+        return choose("Angaben über: die pflegebedürftige Person selbst (eigene Angaben)",
+                      "Answers about: the person receiving care (given by themselves)")
+    relation = relation_of(session.subject)
+    noun_de = relation.de_nom.split(" ", 1)[1]
+    noun_en = relation.en.removeprefix("your ").removeprefix("the ")
+    return choose(f"Angaben über eine betreute Person (Beziehung: {noun_de}), gemacht von der betreuenden Person",
+                  f"Answers about a person being cared for (relationship: {noun_en}), given by the person caring for them")
+
 def build_assessment_pdf(session: SessionSnapshot) -> bytes:
     if session.phase != "completed" or any(not answer.confirmed for answer in session.answers.values()):
         raise AssessmentError(409, "Confirm all sections before downloading the report")
@@ -173,6 +186,7 @@ def build_assessment_pdf(session: SessionSnapshot) -> bytes:
     story = [p(title, h1),
              p(t(f"Erstellt am {created} · Vom Nutzer überprüft und bestätigt · Fragebogen: 8 Fragen, Regelwerk EinstV",
                  f"Created on {created} · Reviewed and confirmed by the user · Questionnaire: 8 questions, EinstV rules"), small),
+             p(_subject_line(session, t), small),
              Spacer(1, 4 * mm)]
 
     # ---- result box ----------------------------------------------------------------

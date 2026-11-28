@@ -16,10 +16,11 @@ from typing import Callable
 
 from pydantic import ValidationError
 
-from .assessment_models import (Answer, Facts, Language, Question, Section,
+from .assessment_models import (Answer, Facts, Language, Localized, Question, Section, Subject,
                                 SessionSnapshot, Source, StartResponse)
 from .config import settings
 from .privacy import redact
+from .subject import describe, is_self
 
 
 def _question(identifier, de, en, prompt_de, prompt_en, guidance_de, guidance_en, tasks):
@@ -85,6 +86,47 @@ SECTIONS = [
                   ["stay_safe_alone"]),
     ]),
 ]
+# The same questions about someone the user cares for. {who}: "your mother";
+# {nom}/{dat}: "Ihre Mutter"/"Ihrer Mutter".
+THIRD_PERSON_PROMPTS = {
+    "dressing": ("Wie klappt das An- und Ausziehen bei {dat}?", "How does {who} manage getting dressed and undressed?"),
+    "body_care": ("Wie kommt {nom} beim Waschen und bei der Körperpflege zurecht?", "How does {who} manage washing and personal hygiene?"),
+    "medication": ("Wie kommt {nom} mit den Medikamenten zurecht?", "How does {who} manage taking medication?"),
+    "toilet": ("Wie klappt der Toilettengang bei {dat}?", "How does {who} manage using the toilet?"),
+    "meal_prep": ("Wie klappt es bei {dat}, eine einfache Mahlzeit zuzubereiten und zu essen?",
+                  "How does {who} manage preparing and eating a simple meal?"),
+    "moving_inside": ("Wie bewegt sich {nom} in der Wohnung?", "How does {who} get around at home?"),
+    "shopping": ("Wie kommt {nom} im Haushalt zurecht, zum Beispiel beim Einkaufen, Putzen oder bei der Wäsche?",
+                 "How does {who} manage the household, for example shopping, cleaning or laundry?"),
+    "supervision": ("Kann {nom} sicher allein in der Wohnung bleiben, oder sollte jemand in der Nähe sein?",
+                    "Can {who} safely stay alone at home, or should someone be nearby?"),
+}
+
+
+def phrase(template_de: str, template_en: str, subject: Subject | None, lang: str) -> str:
+    """Fill {who}/{nom}/{dat}/{acc} for the person the interview is about."""
+    if lang == "de":
+        return template_de.format(nom=describe(subject, "de", "nom"), dat=describe(subject, "de", "dat"),
+                                  acc=describe(subject, "de", "acc"))
+    return template_en.format(who=describe(subject, "en"))
+
+
+def prompt_for(question_id: str, subject: Subject | None, lang: str) -> str:
+    question = QUESTIONS[question_id]
+    if is_self(subject):
+        return question.prompt.model_dump()[lang]
+    return phrase(*THIRD_PERSON_PROMPTS[question_id], subject, lang)
+
+
+def _personalized(subject: Subject | None) -> list[Section]:
+    sections = [value.model_copy(deep=True) for value in SECTIONS]
+    if not is_self(subject):
+        for section in sections:
+            for question in section.questions:
+                question.prompt = Localized(de=prompt_for(question.id, subject, "de"), en=prompt_for(question.id, subject, "en"))
+    return sections
+
+
 QUESTIONS = {question.id: question for section in SECTIONS for question in section.questions}
 
 
@@ -116,6 +158,9 @@ class _Session:
     repeat_question_indices: list[int] | None = None
     answers: dict[str, Answer] = field(default_factory=dict)
     commands: OrderedDict[str, str] = field(default_factory=OrderedDict)
+    # Who the answers are about; chosen before the interview starts.
+    subject: Subject | None = None
+    subject_check: bool = False
 
 
 def _validated_facts(value: Facts | dict) -> Facts:
@@ -260,10 +305,12 @@ class AssessmentStore:
         missing = missing_fields(question.id, current_answer.facts if current_answer else Facts()) if question else []
         return SessionSnapshot(id=session.id, lang=session.lang, revision=session.revision, phase=session.phase,
                                section_id=section.id if section else None, question_id=question.id if question else None,
-                               sections=[value.model_copy(deep=True) for value in SECTIONS],
+                               sections=_personalized(session.subject),
                                answers={key: value.model_copy(deep=True) for key, value in session.answers.items()},
                                missing_fields=missing,
-                               expires_in_seconds=max(0, math.ceil(session.expires_at - self._clock())))
+                               expires_in_seconds=max(0, math.ceil(session.expires_at - self._clock())),
+                               subject=session.subject.model_copy() if session.subject else None,
+                               subject_check=session.subject_check)
 
     def get(self, session_id: str, token: str) -> SessionSnapshot:
         with self._lock:
@@ -313,7 +360,44 @@ class AssessmentStore:
             if session.phase != "awaiting_ready":
                 raise AssessmentError(409, "The interview has already started")
             session.phase = "interview"
+            # The explicit start button (structured form, API) defaults to the user themselves.
+            session.subject = session.subject or Subject(kind="self")
         return self._mutate(session_id, token, revision, command_id, "ready", {}, action)
+
+    def choose_subject(self, session_id: str, token: str, revision: int, command_id: str,
+                       subject: Subject, start: bool) -> SessionSnapshot:
+        """Record who the interview is about; `start` begins the first question."""
+        def action(session):
+            if session.phase != "awaiting_ready":
+                raise AssessmentError(409, "The interview has already started")
+            session.subject = subject
+            if start:
+                session.phase = "interview"
+        return self._mutate(session_id, token, revision, command_id, "subject",
+                            {"subject": subject.model_dump(), "start": start}, action)
+
+    def check_subject(self, session_id: str, token: str, revision: int, command_id: str) -> SessionSnapshot:
+        """Pause on the current question until the user says who the answers are about."""
+        def action(session):
+            if session.phase != "interview":
+                raise AssessmentError(409, "Who the answers are about can only be checked during the interview")
+            session.subject_check = True
+        return self._mutate(session_id, token, revision, command_id, "check_subject", {}, action)
+
+    def resolve_subject(self, session_id: str, token: str, revision: int, command_id: str,
+                        subject: Subject, restart: bool) -> SessionSnapshot:
+        """Continue with the same person, or start again from the first question for another one."""
+        def action(session):
+            if session.phase != "interview" or not session.subject_check:
+                raise AssessmentError(409, "There is nothing to clarify")
+            session.subject_check = False
+            session.subject = subject
+            if restart:
+                session.answers = {}
+                session.section_index = session.question_index = 0
+                session.repeat_question_indices = None
+        return self._mutate(session_id, token, revision, command_id, "resolve_subject",
+                            {"subject": subject.model_dump(), "restart": restart}, action)
 
     def set_language(self, session_id: str, token: str, revision: int, command_id: str,
                      lang: Language) -> SessionSnapshot:

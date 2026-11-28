@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { AssessmentError, getAssistantAudio } from "./assessmentApi";
+import { logEvent } from "./debugLog";
 import type { AssistantAudio, Language, SessionAccess } from "./assessmentTypes";
 import { useLocalSpeech } from "./useLocalSpeech";
 
@@ -151,10 +152,13 @@ export function useAssistantSpeech(lang: Language) {
             const prepare = async () => {
               const result = await getAssistantAudio(options.access!, options.revision, original, active.abort.signal);
               if (!fresh() || expired) return null;
+              const decodeStarted = performance.now();
               validateAssistantAudio(result);
               const bytes = Uint8Array.from(atob(result.audio_base64), (character) => character.charCodeAt(0));
               const audio = context.current!;
               const buffer = await audio.decodeAudioData(bytes.buffer);
+              logEvent({ type: "speech", name: "decode", durations: { decode_ms: performance.now() - decodeStarted },
+                counts: { audio_bytes: bytes.length } });
               if (!fresh() || expired) return null;
               await audio.resume();
               if (!fresh() || expired) return null;
@@ -202,6 +206,10 @@ export function useAssistantSpeech(lang: Language) {
             if (active.deadline !== undefined) { window.clearTimeout(active.deadline); active.deadline = undefined; }
             if (!fresh()) return;
             const status = cause instanceof AssessmentError ? cause.speechStatus : null;
+            // Why the local backup voice is used instead of ElevenLabs.
+            logEvent({ type: "speech", name: "elevenlabs_fallback",
+              outcome: status ?? (expired ? "timeout" : cause instanceof Error ? cause.name : "unknown"),
+              status: cause instanceof AssessmentError ? cause.status : undefined });
             options.onIssue?.(status === "voice_plan" || status === "billing" || status === "access" ? status : "unavailable");
             if (active.source) {
               active.source.onended = null;

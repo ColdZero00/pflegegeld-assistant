@@ -7,8 +7,13 @@ Start with the [project README](../README.md) for installation and daily startup
 | [10 — Interview implementation](10-interview-implementation.md) | Current workflow, environment settings, local Privacy Filter/Whisper setup, availability flags, API contracts and validation limits. |
 | [11 — Laptop hosting](11-laptop-hosting.md) | Phone HTTPS access, start/stop/restart, reboot behavior, new invitations and hidden-process/port-conflict recovery. |
 | [12 — ElevenLabs voice](12-elevenlabs-voice.md) | Website key/voice selection, `.env` settings, v4 Turbo playback, aligned letter captions and fallback troubleshooting. |
+| [13 — AI profiles](13-ai-profiles.md) | Choose api / hybrid / local (OpenAI, Claude, Ollama + Qwen, Whisper, Piper) in `.env`; Windows setup script. |
+| [14 — Rules and levels](14-rules-and-levels.md) | The 8 questions, EinstV hours, the 4 bands and the demo case. |
+| [15 — How it works](15-how-it-works.md) | Architecture: flow, components, privacy, API. |
+| [16 — Commands](16-commands.md) | Every command: setup, run, phone link, tests, troubleshooting. |
+| [17 — Timing and failure logs](17-timing-logs.md) | Where answer time goes and at which step requests fail: `logs/timing.jsonl`, `?debug=1` panel and `scripts/timing_report.py`. |
 
-For development, see the [backend](../backend/README.md), [frontend](../frontend/README.md) and [contribution](../CONTRIBUTING.md) guides. The default six-activity interview, structured form and legacy card calculator are separate flows. Earlier plans/specifications below are preserved as historical material; their proposed browser speech, ten-card workflow and hours/level demo are not the current default architecture. Research tables and legal figures in those documents are not newly verified by this documentation update.
+For development, see the [backend](../backend/README.md), [frontend](../frontend/README.md) and [contribution](../CONTRIBUTING.md) guides. The default eight-question interview (see guide 14), structured form and legacy card calculator are separate flows. Earlier plans/specifications below are preserved as historical material; their proposed browser speech, ten-card workflow and hours/level demo are not the current default architecture. Research tables and legal figures in those documents are not newly verified by this documentation update.
 
 ## Document catalog
 
@@ -33,3 +38,4 @@ For development, see the [backend](../backend/README.md), [frontend](../frontend
 | `14-rules-and-levels.md` | **Rules, 8 questions, bands and the demo case** |
 | `15-how-it-works.md` | **Architecture overview**: flow, components, profiles, privacy, API |
 | `16-commands.md` | **All commands**: setup, run, phone link, tests, troubleshooting |
+| `17-timing-logs.md` | Content-free timing and failure logs |

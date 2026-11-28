@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AssessmentError, confirmAssessmentSection, deleteAssessment, downloadAssessmentReport, getAssessment,
+import { AssessmentError, NetworkFailure, confirmAssessmentSection, deleteAssessment, downloadAssessmentReport, getAssessment,
   getAssessmentConfig, repeatAssessmentSection, sendAudioTurn, sendConversationTurn, setAssessmentLanguage, startAssessment } from "./assessmentApi";
 import type { AssessmentSession, ConversationTurn, Language, SessionAccess } from "./assessmentTypes";
 import { useAssistantSpeech, type CaptionProgress, type SpeechIssue, type SpeechMode } from "./useAssistantSpeech";
 import { useAudioRecorder } from "./useAudioRecorder";
 import { classifyFailure, repeatsQuestion, speakingTip, type FailureKind } from "./failure";
+import { currentInteraction, debugPanelEnabled, Interaction, logEvent } from "./debugLog";
+import { DebugPanel } from "./DebugPanel";
 import { summarizeAnswer, voiceCopy } from "./voiceCopy";
 import { WordSubtitles } from "./WordSubtitles";
 import { EstimateCard } from "./EstimateCard";
@@ -56,7 +58,13 @@ export default function AssessmentApp() {
       access: access.current, revision: canonical.current?.revision ?? 0, remote: remoteVoice.current,
       onText: (next) => { if (generation.current === turn) setLine(next); },
       onProgress: (next) => { if (generation.current === turn) setCaption(next); },
-      onMode: (next) => { if (generation.current === turn) setSpeechMode(next); },
+      onMode: (next) => {
+        if (generation.current !== turn) return;
+        setSpeechMode(next);
+        // The moment the person hears (or sees) the reply ends the wait being measured.
+        const waiting = currentInteraction();
+        if (waiting) { waiting.mark("voice_start"); waiting.end(`ok_${next}`); }
+      },
       onIssue: (next) => { if (generation.current === turn) setSpeechIssue(next); },
     });
     if (generation.current === turn) setReading(false);
@@ -70,7 +78,7 @@ export default function AssessmentApp() {
   const phaseMessage = useCallback((next: AssessmentSession) => {
     if (next.phase === "section_review") return t.reviewIntro;
     if (next.phase === "completed") return t.complete;
-    if (next.phase === "awaiting_ready") return t.greeting;
+    if (next.phase === "awaiting_ready") return next.subject?.kind === "other" ? t.askWho : t.greeting;
     return next.sections.flatMap((s) => s.questions).find((q) => q.id === next.question_id)?.prompt[lang] ?? t.greeting;
   }, [lang, t]);
   const reset = useCallback(() => {
@@ -80,6 +88,13 @@ export default function AssessmentApp() {
   }, [cancelNarration]);
   const handleError = useCallback(async (cause: unknown) => {
     const kind = classifyFailure(cause);
+    const request = cause instanceof AssessmentError || cause instanceof NetworkFailure ? cause.clientRequestId ?? undefined : undefined;
+    logEvent({ type: "failure", name: kind, client_request_id: request,
+      status: cause instanceof AssessmentError ? cause.status : undefined,
+      reason: cause instanceof AssessmentError ? cause.reason ?? undefined : undefined,
+      outcome: cause instanceof NetworkFailure ? cause.stage : undefined,
+      error: cause instanceof Error ? cause.name : "unknown" });
+    currentInteraction()?.end(kind);
     if (kind === "expired") { reset(); setError(t.expired); return; }
     if (kind === "stale" && access.current) {
       try {
@@ -146,6 +161,7 @@ export default function AssessmentApp() {
     const work = ++operation.current;
     pending.current = true; setBusy(true); setError(""); setStarted(true);
     speech.unlock();
+    const timing = new Interaction("start");
     try {
       const config = await getAssessmentConfig();
       if (operation.current !== work) return;
@@ -158,14 +174,18 @@ export default function AssessmentApp() {
         return;
       }
       access.current = { id: result.session.id, token: result.access_token };
-      accept(result.session);
+      accept(result.session); timing.mark("session_ready");
       // The spoken invitation gets its own reply before the first care question.
       await say(t.greeting);
     } catch (cause) {
       if (operation.current === work) {
         if (!access.current || canonical.current?.phase === "awaiting_ready") {
           const abandoned = access.current;
-          reset(); setError(classifyFailure(cause) === "connection" ? t.failures.connection : t.startFailed);
+          const kind = classifyFailure(cause);
+          logEvent({ type: "failure", name: kind, outcome: cause instanceof NetworkFailure ? cause.stage : "start",
+            status: cause instanceof AssessmentError ? cause.status : undefined, error: cause instanceof Error ? cause.name : "unknown" });
+          timing.end(kind);
+          reset(); setError(kind === "connection" ? t.failures.connection : t.startFailed);
           if (abandoned) void deleteAssessment(abandoned, true).catch(() => {});
         } else await handleError(cause);
       }
@@ -178,9 +198,11 @@ export default function AssessmentApp() {
     speech.unlock();
     const work = ++operation.current;
     pending.current = true; setBusy(true); setError(""); speech.stop();
+    const timing = new Interaction("text_answer");
     try {
       const result = await sendConversationTurn(current, snapshot.revision, answer.trim());
       if (access.current?.id !== current.id || operation.current !== work) return;
+      timing.mark("reply_received");
       accept(result.session); setText(""); await say(result.session.phase === "section_review" ? t.reviewIntro : result.reply);
     } catch (cause) { if (access.current?.id === current.id && operation.current === work) await handleError(cause); }
     finally { if (operation.current === work) { pending.current = false; setBusy(false); } }
@@ -192,9 +214,13 @@ export default function AssessmentApp() {
     const controller = new AbortController();
     upload.current = controller;
     pending.current = true; setBusy(true); setError(""); speech.stop();
+    const timing = currentInteraction() ?? new Interaction("audio_answer");
+    timing.mark("recorded");
+    logEvent({ type: "speech", name: "recording", interaction_id: timing.id, counts: { audio_bytes: audio.size } });
     try {
       const result: ConversationTurn = await sendAudioTurn(current, recordedAt.revision, audio, controller.signal);
       if (access.current?.id !== current.id || operation.current !== work) return;
+      timing.mark("reply_received");
       accept(result.session); setText("");
       await say(result.session.phase === "section_review" ? t.reviewIntro : result.reply);
     } catch (cause) {
@@ -210,10 +236,12 @@ export default function AssessmentApp() {
     speech.unlock();
     const work = ++operation.current;
     pending.current = true; setBusy(true); setError(""); cancelNarration();
+    const timing = new Interaction(repeat ? "review_repeat" : "review_confirm");
     try {
       const next = repeat ? await repeatAssessmentSection(current, snapshot.revision, snapshot.section_id, selected)
         : await confirmAssessmentSection(current, snapshot.revision, snapshot.section_id, {});
       if (access.current?.id !== current.id || operation.current !== work) return;
+      timing.mark("reply_received");
       accept(next); setText(""); setSelected([]); await say(phaseMessage(next));
     } catch (cause) { if (operation.current === work) await handleError(cause); }
     finally { if (operation.current === work) { pending.current = false; setBusy(false); } }
@@ -279,9 +307,17 @@ export default function AssessmentApp() {
               speech.unlock();
               const recordingSession = canonical.current;
               setError(""); speech.stop();
+              // Durations start when the person begins speaking: recorded_ms is their answer.
+              new Interaction("audio_answer");
               if (recordingSession) void recorder.start((audio) => void submitAudio(audio, recordingSession));
             }
           }}><MicIcon stop={recorder.recording} /></button>
+        {/* Who the interview is about: tap instead of speaking, at the start and when the assistant asks again. */}
+        {((session?.phase === "awaiting_ready" && !session.subject) || session?.subject_check) && !recorder.recording &&
+          <div className="voice-choices">
+            <button type="button" disabled={!canAnswer} onClick={() => void submit(t.aboutMeText)}>{t.aboutMe}</button>
+            <button type="button" disabled={!canAnswer} onClick={() => void submit(t.aboutOtherText)}>{t.aboutOther}</button>
+          </div>}
         <p className="voice-input-hint">{recorder.recording ? t.listening : recorder.starting ? t.recordingStarting : !serverSpeech ? t.serverSpeechUnavailable : recorder.availabilityReason === "secure" ? t.recordingSecure : !recorder.available ? t.recordingUnsupported : t.recordingHint}</p>
         <form className="voice-text-form" onSubmit={(event) => { event.preventDefault(); void submit(text); }}>
           <input type="text" aria-label={t.placeholder} placeholder={t.placeholder} maxLength={4000} value={text} disabled={!canAnswer || recorder.recording || recorder.starting} onChange={(event) => setText(event.target.value)} />
@@ -316,5 +352,6 @@ export default function AssessmentApp() {
         <button className="voice-primary" disabled={busy} onClick={() => void review(selected.length > 0)}>{selected.length ? t.repeat : t.continue}</button>
       </dialog>
     </>}
+    {debugPanelEnabled && <DebugPanel />}
   </main>;
 }
