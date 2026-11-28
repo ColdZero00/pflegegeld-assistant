@@ -157,6 +157,32 @@ def _one_question(reply: str, snapshot: SessionSnapshot) -> str:
             "Could you describe that point in a little more detail?")
 
 
+def _flatten(node, defs):
+    """Inline $ref and drop the `null` alternative of optional fields.
+
+    Small local models misread nested $defs/$ref (they wrap facts in a "Facts" object
+    or echo the schema). Optional fields may simply be omitted, so `null` is not needed.
+    """
+    if isinstance(node, dict):
+        if "$ref" in node:
+            return _flatten(defs[node["$ref"].split("/")[-1]], defs)
+        if "anyOf" in node:
+            options = [option for option in node["anyOf"] if option.get("type") != "null"]
+            if len(options) == 1:
+                merged = {key: value for key, value in node.items() if key not in ("anyOf", "default")}
+                return _flatten({**options[0], **merged}, defs)
+        return {key: _flatten(value, defs) for key, value in node.items()
+                if key not in ("$defs", "default", "title")}
+    if isinstance(node, list):
+        return [_flatten(item, defs) for item in node]
+    return node
+
+
+def tool_schema() -> dict:
+    schema = Proposal.model_json_schema()
+    return _flatten(schema, schema.get("$defs", {}))
+
+
 def _stale(reply: str, before: SessionSnapshot, after: SessionSnapshot) -> bool:
     """The model copied CONTEXT.next_observation, but the answer already covered that item."""
     suggested = next_observation(before)
@@ -181,6 +207,8 @@ def _parse_proposal(raw: str) -> Proposal:
     action = data.get("action") if data.get("action") in ("clarify", "save", "unknown", "answer_question") else "clarify"
     reply = data.get("reply") if isinstance(data.get("reply"), str) else ""
     facts_in = data.get("facts") if isinstance(data.get("facts"), dict) else {}
+    if set(facts_in) == {"Facts"} and isinstance(facts_in["Facts"], dict):
+        facts_in = facts_in["Facts"]  # some local models wrap the facts in their schema name
     facts: dict = {}
     for key, value in facts_in.items():
         if key not in Facts.model_fields or value is None:
@@ -297,7 +325,7 @@ def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
     tool = {
         "name": "record_interview_turn",
         "description": "Propose supported observations or one clarification, never advance the interview yourself.",
-        "parameters": Proposal.model_json_schema(),
+        "parameters": tool_schema(),
     }
     try:
         arguments = chat_providers.call_tool(

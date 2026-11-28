@@ -56,7 +56,7 @@ def main() -> int:
                "missing_fields": snapshot.missing_fields, "next_observation": conversation.next_observation(snapshot),
                "known_facts": "{}"}
     tool = {"name": "record_interview_turn", "description": "Propose supported observations or one clarification.",
-            "parameters": conversation.Proposal.model_json_schema()}
+            "parameters": conversation.tool_schema()}
     for attempt in (1, 2):
         start = time.perf_counter()
         try:

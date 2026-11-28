@@ -514,3 +514,14 @@ def test_stale_copied_question_is_replaced(interview, monkeypatch):
     body = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
         json={"revision": current["revision"], "command_id": "stale", "text": "Ich brauche Hilfe beim Anziehen."}).json()
     assert body["reply"] != copied and body["reply"].endswith("?")
+
+
+def test_tool_schema_is_flat_for_small_models():
+    text = json.dumps(chat.tool_schema())
+    assert "$ref" not in text and "$defs" not in text and '"null"' not in text
+    assert chat.tool_schema()["properties"]["facts"]["properties"]["ability"]["enum"][0] == "independent"
+
+
+def test_lenient_parse_unwraps_a_facts_object():
+    proposal = chat._parse_proposal(json.dumps({"action": "save", "facts": {"Facts": {"ability": "independent", "source": "relative"}}}))
+    assert proposal.facts.ability == "independent" and proposal.facts.source == "relative"
