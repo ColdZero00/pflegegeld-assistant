@@ -38,7 +38,9 @@ _HELP_WORDS = re.compile(
     r"hilf|helf|unterstütz|erinner|brauch|benötig|manchmal|aber|\bnur\b|nicht mehr|schwer|mühe|kann nicht|"
     r"schafft (?:es )?nicht|stürz|gefahr|vergess|vergiss|angst|tochter|sohn|pflege|"
     r"help|remind|need|sometimes|\bbut\b|\bonly\b|except|difficult|hard|can'?t|cannot|struggl|fall|forget|"
-    r"daughter|\bson\b|husband|wife", re.IGNORECASE)
+    r"daughter|\bson\b|husband|wife|"
+    # Past or changed abilities ("used to", "früher") mean the opposite of managing now.
+    r"used to|anymore|any more|früher|damals|konnte|war mal|nicht mehr|seit (?:kurzem|einiger)|lately|recently", re.IGNORECASE)
 # When the interview is about someone else, "I" in the answer is usually the helper.
 _HELPER_SELF = re.compile(r"\bich\b|\bwir\b|\bi\b|\bme\b|\bwe\b", re.IGNORECASE)
 _INDEPENDENT = re.compile(

@@ -85,9 +85,9 @@ entries:
      en_other: ["I lay out her clothes, then she can dress herself.", "I have to tell her what to put on.", "Otherwise she puts things on wrong, I have to guide her."]}
   - {q: dressing, focus: ability, facts: {ability: dependent, physical_help: true},
      de_self: ["Ich werde komplett angezogen.", "Anziehen geht gar nicht mehr allein."],
-     de_other: ["Ich ziehe sie komplett an.", "Sie kann sich gar nicht mehr allein anziehen.", "Ich muss ihn ganz anziehen und ausziehen."],
+     de_other: ["Ich ziehe sie komplett an.", "Sie kann sich gar nicht mehr allein anziehen.", "Ich muss ihn ganz anziehen und ausziehen.", "Sie kann sich nicht allein anziehen.", "Allein anziehen geht bei ihr nicht, sie braucht Hilfe."],
      en_self: ["Someone has to dress me completely.", "I can't get dressed on my own at all anymore."],
-     en_other: ["I dress her completely.", "She can't dress herself at all anymore.", "I have to dress and undress him completely."]}
+     en_other: ["I dress her completely.", "She can't dress herself at all anymore.", "I have to dress and undress him completely.", "She can't dress herself.", "She can't get dressed on her own, she needs help.", "She needs help getting dressed every day."]}
 
   # ------------------------------------------------------------------ body care
   - {q: body_care, focus: ability, facts: {ability: independent},
@@ -112,9 +112,9 @@ entries:
      en_other: ["I have to remind her to wash.", "She forgets to wash, I have to tell her.", "She forgets to brush her teeth, I remind her."]}
   - {q: body_care, focus: ability, facts: {ability: dependent, physical_help: true},
      de_self: ["Ich werde ganz gewaschen.", "Waschen kann ich mich gar nicht mehr selbst."],
-     de_other: ["Ich wasche sie komplett.", "Sie wird von mir ganz gewaschen.", "Er kann sich gar nicht mehr selbst waschen."],
+     de_other: ["Ich wasche sie komplett.", "Sie wird von mir ganz gewaschen.", "Er kann sich gar nicht mehr selbst waschen.", "Sie kann sich nicht selbst waschen.", "Allein duschen kann sie nicht, ich wasche sie."],
      en_self: ["Someone has to wash me completely.", "I can't wash myself at all anymore."],
-     en_other: ["I wash her completely.", "I do all of her washing.", "He can't wash himself at all anymore."]}
+     en_other: ["I wash her completely.", "I do all of her washing.", "He can't wash himself at all anymore.", "She can't wash herself.", "She can't shower on her own, I have to wash her."]}
 
   # ------------------------------------------------------------------ medication
   - {q: medication, focus: ability, facts: {ability: independent, reason: "Nimmt keine Medikamente"},

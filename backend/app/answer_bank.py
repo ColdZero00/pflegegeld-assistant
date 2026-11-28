@@ -42,9 +42,19 @@ class Example:
     facts: dict
 
 
+# He/she and contractions do not change the meaning: compare them as one form.
+_SAME = {"he": "she", "him": "her", "his": "her", "himself": "herself", "cannot": "can't", "can not": "can't",
+         "do not": "don't", "does not": "doesn't", "is not": "isn't", "won't": "won't",
+         "er": "sie", "ihm": "ihr", "ihn": "sie", "sein": "ihr", "seine": "ihre", "seinen": "ihren", "seiner": "ihrer",
+         "seinem": "ihrem", "alleine": "allein", "selber": "selbst"}
+
+
 def normalize(text: str) -> tuple[str, frozenset, frozenset]:
     """Normalized text, its words, and its negation words (which must agree exactly)."""
-    words = [word for word in _TOKEN.findall(text.lower().replace("’", "'")) if word not in _FILLER]
+    lowered = text.lower().replace("’", "'")
+    for phrase in ("can not", "do not", "does not", "is not"):
+        lowered = lowered.replace(phrase, _SAME[phrase])
+    words = [_SAME.get(word, word) for word in _TOKEN.findall(lowered) if word not in _FILLER]
     negations = frozenset(word for word in words if word in _NEGATION or word.endswith("n't"))
     return " ".join(words), frozenset(words), negations
 

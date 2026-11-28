@@ -116,3 +116,9 @@ def test_small_model_unavailable_goes_to_the_big_model(monkeypatch):
             raise httpx.ConnectError("down")
     monkeypatch.setattr(fast_path.httpx, "Client", Down({}))
     assert fast_path.fast_model(snapshot(), "Sie braucht Hilfe.", None) is None
+
+
+@pytest.mark.parametrize("text", ["He used to dress himself.", "Früher hat sie sich allein angezogen.",
+                                  "She doesn't do it alone anymore.", "Sie konnte das allein."])
+def test_past_abilities_are_never_taken_as_managing_now(text):
+    assert fast_path.rules(snapshot(subject=Subject(kind="other", relation="father")), text) is None
