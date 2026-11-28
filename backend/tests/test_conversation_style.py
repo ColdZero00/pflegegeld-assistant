@@ -1,0 +1,179 @@
+"""Warm replies, explanations, the skip rule and calm handling of model failures."""
+from fastapi.testclient import TestClient
+import httpx
+import pytest
+
+from app import assessment, chat_providers
+from app.assessment_models import Facts
+import app.conversation as chat
+from app.config import settings
+from app.main import app
+
+
+@pytest.fixture
+def ready(monkeypatch):
+    monkeypatch.setattr(assessment, "store", assessment.AssessmentStore())
+    monkeypatch.setattr(chat, "conversation", chat.Conversation())
+    import app.conversation_api as route
+    monkeypatch.setattr(route, "conversation", chat.conversation)
+    monkeypatch.setattr(settings, "openai_api_key", "synthetic-test-key")
+    monkeypatch.setattr(settings, "mock_llm", False)
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    with TestClient(app) as client:
+        created = client.post("/api/assessment/start", json={"consent": True, "lang": "en"}).json()
+        session, headers = created["session"], {"Authorization": f"Bearer {created['access_token']}"}
+        current = client.post(f"/api/assessment/{session['id']}/ready", headers=headers,
+                              json={"revision": 0, "command_id": "ready"}).json()
+
+        def turn(text, command):
+            nonlocal current
+            response = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                                   json={"revision": current["revision"], "command_id": command, "text": text})
+            if response.status_code == 200:
+                current = response.json()["session"]
+            return response
+        yield turn
+
+
+def test_bridge_is_spoken_before_the_fixed_next_question(ready, monkeypatch):
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="save", bridge="That sounds like a lot to manage", reply="Anything else?",
+        facts=Facts(ability="independent")))
+    body = ready("I get dressed on my own.", "one").json()
+    assert body["session"]["question_id"] == "body_care"
+    assert body["reply"] == "That sounds like a lot to manage. How do you manage washing and personal hygiene?"
+
+
+def test_bridge_is_dropped_in_fast_mode(ready, monkeypatch):
+    monkeypatch.setattr(settings, "warm_replies", False)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="save", bridge="Lovely", facts=Facts(ability="independent")))
+    assert ready("Fine.", "one").json()["reply"] == "How do you manage washing and personal hygiene?"
+
+
+def test_bridge_cannot_add_an_extra_question(ready, monkeypatch):
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="save", bridge="Could you tell me more?", facts=Facts(ability="independent")))
+    body = ready("I manage on my own.", "one").json()
+    assert body["session"]["question_id"] == "body_care"
+    assert body["reply"] == body["session"]["active_prompt"]["en"]
+
+
+def test_transition_topic_respects_selected_repeats_and_review():
+    store = assessment.AssessmentStore()
+    created = store.create("en")
+    current = store.ready(created.session.id, created.access_token, 0, "ready")
+    for question in assessment.SECTIONS[0].questions:
+        current = store.unknown(current.id, created.access_token, current.revision, question.id,
+                                question.id, "Fictional activity not observed", "self")
+    current = store.repeat_section(current.id, created.access_token, current.revision, "repeat",
+                                   current.section_id, ["dressing", "medication"])
+    assert chat._next_topic(current) == assessment.QUESTIONS["medication"].label.en
+    current = store.unknown(current.id, created.access_token, current.revision, "repeat-dressing",
+                            "dressing", "Still unobserved", "self")
+    assert current.question_id == "medication" and chat._next_topic(current) == "section review"
+
+
+def test_quiet_retry_with_valid_facts_advances_without_extra_user_question(ready, monkeypatch):
+    responses = iter(["not JSON", '{"action":"clarify","facts":{"ability":"independent"}}'])
+    calls = []
+    def propose(*_):
+        calls.append(1)
+        return next(responses)
+    monkeypatch.setattr(chat_providers, "call_tool", propose)
+    body = ready("I manage all of it myself.", "one").json()
+    assert len(calls) == 2 and body["session"]["question_id"] == "body_care"
+    assert body["session"]["answers"]["dressing"]["status"] == "pending_review"
+    assert not body["session"]["clarification_used"]
+
+
+def test_explain_adds_plain_wording_to_the_single_server_clarification(ready, monkeypatch):
+    explanation = "This is about buttons, socks or shoes. Would you say it works alone, or does someone help?"
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="explain", reply=explanation))
+    body = ready("What do you mean?", "one").json()
+    assert body["reply"].startswith(chat._PLAIN_FIELDS["ability"][1])
+    assert body["reply"].endswith(body["session"]["active_prompt"]["en"])
+    assert body["reply"].count("?") == 1
+    assert body["session"]["clarification_used"] is True
+    assert body["session"]["answers"]["dressing"]["facts"]["ability"] is None
+
+
+def test_two_unclear_answers_leave_the_point_open_and_move_on(ready, monkeypatch):
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="explain", reply="Does it work alone, or does someone help?"))
+    first = ready("Hm, I'm not sure.", "one").json()
+    assert first["session"]["question_id"] == "dressing"
+    second = ready("I really don't know.", "two").json()
+    assert second["session"]["question_id"] == "body_care"
+    answer = second["session"]["answers"]["dressing"]
+    assert answer["status"] == "unknown" and "assessment visit" in answer["facts"]["unknown_reason"]
+    assert second["reply"].startswith("No problem, let's simply leave that open.")
+    assert second["reply"].endswith("How do you manage washing and personal hygiene?")
+
+
+def test_open_details_keep_supported_facts_and_mark_the_activity_unknown(ready, monkeypatch):
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="clarify", facts=Facts(ability="partial", physical_help=True)))
+    ready("My son helps me with buttons.", "one")
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="explain", reply="Every day, or now and then?"))
+    body = ready("Depends.", "two").json()
+    facts = body["session"]["answers"]["dressing"]["facts"]
+    assert facts["ability"] == "unknown" and facts["physical_help"] is True and facts["frequency"] is None
+    assert body["session"]["answers"]["dressing"]["status"] == "unknown"
+    assert body["session"]["question_id"] == "body_care"
+
+
+def test_malformed_model_output_is_retried_then_asked_again_kindly(ready, monkeypatch):
+    calls = []
+    def broken(*_):
+        calls.append(1)
+        return "not json at all"
+    monkeypatch.setattr(chat_providers, "call_tool", broken)
+    response = ready("I need help with buttons.", "one")
+    assert response.status_code == 200 and len(calls) == 2
+    body = response.json()
+    assert body["reply"].startswith("Sorry, I didn't quite catch that just now.")
+    assert body["session"]["clarification_used"]
+    assert body["session"]["answers"]["dressing"]["facts"]["ability"] is None
+
+
+def test_repeated_malformed_replies_cannot_bypass_the_clarification_limit(ready, monkeypatch):
+    monkeypatch.setattr(chat_providers, "call_tool", lambda *_: "{}{")
+    first = ready("I need help.", "first").json()
+    assert first["session"]["question_id"] == "dressing" and first["session"]["clarification_used"]
+    second = ready("I need help.", "second").json()
+    assert second["session"]["question_id"] == "body_care"
+    assert second["session"]["answers"]["dressing"]["status"] == "unknown"
+
+
+def test_transport_timeouts_leave_the_fsm_unchanged_for_retry(ready, monkeypatch):
+    def timeout(*_):
+        raise httpx.ReadTimeout("Synthetic timeout")
+    monkeypatch.setattr(chat_providers, "call_tool", timeout)
+    for index in range(2):
+        assert ready("I need help.", f"failed-{index}").status_code == 502
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(facts=Facts(), action="clarify"))
+    body = ready("Still hard to explain.", "retry").json()
+    assert body["session"]["question_id"] == "dressing" and body["session"]["clarification_used"]
+
+
+def test_unreachable_model_server_is_reported_as_unavailable(ready, monkeypatch):
+    def refuse(*_):
+        raise httpx.ConnectError("refused")
+    monkeypatch.setattr(chat_providers, "call_tool", refuse)
+    response = ready("I need help.", "one")
+    assert response.status_code == 503 and response.json()["detail"]
+
+
+def test_tool_schema_offers_bridge_and_explain():
+    schema = chat.tool_schema()
+    assert "bridge" in schema["properties"] and "explain" in schema["properties"]["action"]["enum"]
+    assert "_failed" not in schema["properties"]
+
+
+def test_explanations_cannot_inject_extra_questions(ready, monkeypatch):
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="explain", reply="It is about buttons and shoes. Does it work alone? And how often?"))
+    body = ready("Pardon?", "one").json()
+    assert body["reply"].count("?") == 1 and "And how often?" not in body["reply"]
+    assert body["reply"].endswith(body["session"]["active_prompt"]["en"])

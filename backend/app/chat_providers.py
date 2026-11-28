@@ -41,6 +41,11 @@ def _json_from_text(text: str) -> str:
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
+def _accepts_temperature(model: str) -> bool:
+    # Reasoning models (o-series, GPT-5) only accept the default temperature.
+    return not re.match(r"^(o\d|gpt-5)", model)
+
+
 def _note_usage(body) -> None:
     """Token counts only (no content) for the timing log; see docs/17-timing-logs.md."""
     usage = body.get("usage") if isinstance(body, dict) else None
@@ -59,10 +64,12 @@ def _openai_compatible(url: str, headers: dict, model: str, system: str, user: s
         "parallel_tool_calls": False,
     }
     if local:
-        payload.update({"max_tokens": 1500, "temperature": 0.2})
+        payload.update({"max_tokens": 1500, "temperature": settings.chat_temperature})
         payload.pop("parallel_tool_calls")
     else:
         payload.update({"store": False, "max_completion_tokens": 1200})
+        if _accepts_temperature(model):
+            payload["temperature"] = settings.chat_temperature
     with httpx.Client(timeout=timeout, follow_redirects=False) as client:
         response = client.post(url, headers={**headers, "Content-Type": "application/json"}, json=payload)
         response.raise_for_status()
@@ -83,6 +90,7 @@ def _openai_compatible(url: str, headers: dict, model: str, system: str, user: s
 def _anthropic(system: str, user: str, tool: dict) -> str:
     payload = {
         "model": settings.anthropic_chat_model, "max_tokens": 1200, "system": system,
+        "temperature": min(settings.chat_temperature, 1.0),
         "messages": [{"role": "user", "content": user}],
         "tools": [{"name": tool["name"], "description": tool.get("description", ""),
                    "input_schema": tool["parameters"]}],

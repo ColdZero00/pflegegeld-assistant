@@ -30,3 +30,6 @@ sample-report*.pdf
 
 # Content-free timing log (backend/app/debug_log.py)
 logs/
+
+# Prepared speech for fixed prompts (backend/app/speech_cache.py)
+.cache/

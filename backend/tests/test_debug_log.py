@@ -54,7 +54,7 @@ def test_audio_turn_logs_each_step_without_content(logged, monkeypatch):
 
     def propose(snapshot, text):
         with debug_log.step("openai"):
-            return Proposal(action="clarify", reply="How often do you need this help?", facts=Facts(ability="partial"))
+            return Proposal(action="clarify", reply="Roughly how often is that needed – every day, or more now and then?", facts=Facts(ability="partial"))
 
     monkeypatch.setattr(route, "transcribe_audio", transcribe)
     monkeypatch.setattr(chat, "sanitize_for_external", filter_text)

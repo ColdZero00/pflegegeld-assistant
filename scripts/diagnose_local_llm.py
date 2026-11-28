@@ -58,6 +58,8 @@ def main() -> int:
                "subject": {"about": "another person", "phrase": "Ihre Mutter", "relation": "mother"},
                "interview_state": snapshot.interview_state, "clarifications_remaining": 1,
                "active_prompt": conversation.current_question(snapshot),
+               "plain_explanation": conversation.plain_explanation(snapshot),
+               "next_topic_if_complete": conversation._next_topic(snapshot),
                "missing_fields": snapshot.missing_fields, "next_observation": conversation.next_observation(snapshot),
                "known_facts": "{}"}
     tool = {"name": "record_interview_turn", "description": "Extract supported observations. The server controls questions and transitions.",

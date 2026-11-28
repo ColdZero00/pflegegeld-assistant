@@ -13,6 +13,7 @@ from importlib.util import find_spec
 from io import BytesIO
 from pathlib import Path
 from threading import Lock, RLock
+import threading
 import time
 
 from . import debug_log
@@ -99,11 +100,28 @@ def _decode(data: bytes):
     return np.concatenate(pieces).astype(np.float32) / 32768.0
 
 
+_load_lock = Lock()
+
+
+def warm_up():
+    """Load the model ahead of the first answer (startup thread); errors surface on real use."""
+    try:
+        _get_model()
+    except Exception:
+        pass
+
+
 def _get_model():
     global _model, _model_key
     directory = _checkpoint()
     device = getattr(settings, "speech_device", "cpu")
     key = (str(directory), device)
+    with _load_lock:
+        return _load(directory, device, key)
+
+
+def _load(directory, device, key):
+    global _model, _model_key
     if _model is None or key != _model_key:
         with debug_log.step("asr_model_load"):
             from faster_whisper import WhisperModel

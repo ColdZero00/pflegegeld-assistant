@@ -208,7 +208,7 @@ def test_model_context_names_the_subject_and_follow_ups_use_third_person(intervi
     body = _turn(client, session, headers, snapshot, "She struggles with buttons.", "partial").json()
     assert body["session"]["answers"]["dressing"]["facts"]["source"] == "relative"
     focused = chat.next_observation(chat.SessionSnapshot.model_validate(body["session"]))
-    assert focused["question"] == "What kind of help does your wife need: hands-on help, reminders, or someone nearby for safety?"
+    assert focused["question"] == "How do others help your wife with it – by lending a hand, by reminding, or by simply staying nearby to be safe?"
 
 
 def test_privacy_block_never_calls_provider_or_changes_state(interview, monkeypatch):
@@ -268,7 +268,7 @@ def test_partial_answer_clarifies_and_retry_is_idempotent(interview, monkeypatch
     assert body["privacy_redacted"] and "Alice" not in first.text
     assert body["session"]["question_id"] == "dressing"
     assert body["session"]["answers"]["dressing"]["status"] == "partial"
-    assert body["reply"] == "What kind of help do you need: hands-on help, reminders, or someone nearby for safety?"
+    assert body["reply"] == "How do others help you with it – by lending a hand, by reminding you, or by simply staying nearby to be safe?"
     assert body["session"]["answers"]["dressing"]["facts"]["physical_help"] is None
     retry = client.post(f"/api/assessment/{session['id']}/turn", headers=headers, json=payload)
     assert retry.status_code == 200 and retry.json()["session"]["revision"] == body["session"]["revision"]
@@ -282,7 +282,7 @@ def test_partial_answer_clarifies_and_retry_is_idempotent(interview, monkeypatch
         json={"revision": body["session"]["revision"], "command_id": "next-detail", "text": "Yes, someone helps physically."})
     assert next_turn.status_code == 200
     assert next_turn.json()["session"]["question_id"] == "body_care"
-    assert next_turn.json()["reply"] == "How do you manage washing and personal hygiene?"
+    assert next_turn.json()["reply"].endswith("How do you manage washing and personal hygiene?")
     assert next_turn.json()["session"]["answers"]["dressing"]["status"] == "unknown"
     facts = next_turn.json()["session"]["answers"]["dressing"]["facts"]
     assert facts["ability"] == "unknown" and facts["physical_help"] is True
@@ -302,8 +302,8 @@ def test_stacked_provider_questions_become_one_missing_observation(interview, mo
     monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="clarify", reply=reply, facts=Facts(ability="partial")))
     result = chat.conversation.turn(current.id, created.access_token, chat.TurnRequest(
         revision=current.revision, command_id="one-detail", text="Some help is needed."))
-    expected = ("Welche Hilfe brauchen Sie dabei: körperliche Hilfe, Erinnerungen oder jemanden, der zur Sicherheit dabei ist?"
-                if lang == "de" else "What kind of help do you need: hands-on help, reminders, or someone nearby for safety?")
+    expected = ("Wie hilft man Ihnen dabei – packt jemand mit an, erinnert Sie jemand, oder ist einfach jemand zur Sicherheit in der Nähe?"
+                if lang == "de" else "How do others help you with it – by lending a hand, by reminding you, or by simply staying nearby to be safe?")
     assert result.reply == expected and result.reply.count("?") == 1
     assert result.session.answers["dressing"].facts.ability == "partial"
     assert result.session.answers["dressing"].facts.physical_help is None
@@ -333,7 +333,7 @@ def test_unknown_stays_unknown_and_review_rejects_late_turn(interview, monkeypat
     assert late.status_code == 409
 
 
-@pytest.mark.parametrize("action", ["clarify", "save", "answer_question", "unknown"])
+@pytest.mark.parametrize("action", ["clarify", "save", "answer_question", "explain", "unknown"])
 def test_model_action_cannot_hold_a_complete_answer_on_the_same_question(interview, monkeypatch, action):
     client, session, headers = interview
     current = client.post(f"/api/assessment/{session['id']}/ready", headers=headers,
@@ -606,11 +606,11 @@ def test_clarification_does_not_recap_the_answer(interview, monkeypatch):
                           json={"revision": 0, "command_id": "ready"}).json()
     monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
     monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
-        action="clarify", reply="Thank you. So you need help with buttons every morning. What makes this difficult for you?",
+        action="clarify", reply="Thank you. So you need help with buttons every morning. What is it that makes this hard for you?",
         facts=Facts(ability="partial", physical_help=True, frequency="daily")))
     result = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
                          json={"revision": current["revision"], "command_id": "recap", "text": "I need help with buttons every morning."})
-    assert result.json()["reply"] == "What makes this difficult for you?"
+    assert result.json()["reply"] == "What is it that makes this hard for you?"
     assert result.json()["session"]["missing_fields"] == ["reason"]
 
 
@@ -676,7 +676,7 @@ def test_clear_clarification_merges_facts_and_advances(interview, monkeypatch):
     monkeypatch.setattr(chat, "propose", lambda *_: next(proposals))
     first = _turn(client, session, headers, current, "I need hands-on help with buttons.", "first").json()
     assert first["session"]["interview_state"] == "clarification"
-    assert first["reply"] == "How often do you need this help?"
+    assert first["reply"] == chat._FOLLOW_UPS["frequency"][1]
     assert first["session"]["active_prompt"]["en"] == first["reply"]
     second = _turn(client, session, headers, first["session"], "Every day because my fingers are stiff.", "second").json()
     state = second["session"]
@@ -693,7 +693,7 @@ def test_language_polling_and_recreated_conversation_cannot_reset_clarification(
     monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
     monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="clarify", facts=Facts()))
     first = _turn(client, session, headers, current, "It depends.", "first").json()
-    assert first["reply"].startswith("Does your mother")
+    assert "your mother" in first["reply"] and first["reply"] == first["session"]["active_prompt"]["en"]
     polled = client.get(f"/api/assessment/{session['id']}", headers=headers).json()
     assert polled["active_prompt"] == first["session"]["active_prompt"]
     changed = client.post(f"/api/assessment/{session['id']}/language", headers=headers,
@@ -709,7 +709,7 @@ def test_language_polling_and_recreated_conversation_cannot_reset_clarification(
     answer = second["session"]["answers"]["dressing"]
     assert answer["status"] == "unknown" and answer["facts"]["source"] == "relative"
     assert "Rückfrage" in answer["facts"]["unknown_reason"]
-    assert second["reply"] == second["session"]["active_prompt"]["de"]
+    assert second["reply"].endswith(second["session"]["active_prompt"]["de"])
 
 
 @pytest.mark.parametrize("second_action", ["clarify", "check_subject"])

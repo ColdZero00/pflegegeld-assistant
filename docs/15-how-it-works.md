@@ -24,7 +24,7 @@ Start (consent) -> choose who the interview is about (locally, no AI)
   -> estimate (hours, band, official level) + PDF report + delete session
 ```
 
-The **backend owns the interview**. The AI only extracts proposed facts. The server supplies all questions and enforces the finite state machine in `AssessmentStore.interview_turn`: a complete answer advances even if the model requests more clarification. Missing or contradictory facts get at most one follow-up per activity, then become unknown if unresolved. Explicit "I don't know" answers can advance immediately. Supported partial observations remain attached to unknown entries; missing facts are never guessed.
+The **backend owns the interview**. The AI extracts proposed facts and may supply a short warm statement before the question. The server supplies all questions and enforces the finite state machine in `AssessmentStore.interview_turn`: a complete answer advances even if the model requests more clarification. Missing or contradictory facts get at most one follow-up per activity, then become unknown if unresolved. Confusion gets a plain-language explanation within that same follow-up. Explicit "I don't know" answers can advance immediately. Supported partial observations remain attached to unknown entries; missing facts are never guessed.
 
 Helper and person checks share that same single follow-up budget. Confirming a different person explicitly restarts a new interview and clears earlier facts. Section review still requires the user's confirmation before the final report. Only choosing **Repeat these steps** starts a fresh attempt at selected activities.
 

@@ -515,8 +515,9 @@ class AssessmentStore:
                         reason = ("Die befragte Person konnte dazu keine Angabe machen." if session.lang == "de" else
                                   "The respondent could not provide this information.")
                     else:
-                        reason = ("Die Antwort blieb nach einer Rückfrage unklar." if session.lang == "de" else
-                                  "The answer remained unclear after one clarification.")
+                        reason = ("Die Antwort blieb nach einer Rückfrage unklar. Bitte beim Begutachtungstermin klären."
+                                  if session.lang == "de" else
+                                  "The answer remained unclear after one clarification. Please clarify at the assessment visit.")
                 unknown = combined.model_copy(update={"ability": "unknown", "unknown_reason": reason,
                                                        "source": combined.source or "unknown"})
                 self._advance(session, _answer(question_id, unknown))

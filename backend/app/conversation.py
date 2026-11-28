@@ -6,7 +6,10 @@ OpenAI Privacy Filter may cross a provider boundary. No transcript is persisted.
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from hashlib import sha256
+import contextvars
+from concurrent.futures import ThreadPoolExecutor
 import json
+from functools import lru_cache
 import re
 from threading import RLock
 import time
@@ -29,6 +32,48 @@ def sanitize_for(component: str, text: str) -> str:
     return sanitize_for_external(text) if settings.is_external(component) else mask_local(text)
 
 
+# turn() already filtered the answer; propose() skips a second identical pass for it.
+_prefiltered: contextvars.ContextVar[str | None] = contextvars.ContextVar("prefiltered_answer", default=None)
+
+# Known facts are filtered in the background right after a turn, while the user
+# listens and answers, so the next turn does not wait for it. Entries hold the
+# filtered facts of live sessions only (already kept in RAM) and are bounded.
+_known_lock = RLock()
+_known_filtered: "OrderedDict[str, str]" = OrderedDict()
+_background = ThreadPoolExecutor(max_workers=1, thread_name_prefix="prepare")
+
+
+def _filter_known(text: str) -> str:
+    key = sha256(f"{settings.is_external('chat')}\n{text}".encode()).hexdigest()
+    with _known_lock:
+        if key in _known_filtered:
+            _known_filtered.move_to_end(key)
+            return _known_filtered[key]
+    filtered = sanitize_for("chat", text)
+    with _known_lock:
+        _known_filtered[key] = filtered
+        while len(_known_filtered) > 256:
+            _known_filtered.popitem(last=False)
+    return filtered
+
+
+def _known_json(snapshot: SessionSnapshot) -> str | None:
+    known = snapshot.answers.get(snapshot.question_id) if snapshot.question_id else None
+    return json.dumps(known.facts.model_dump(exclude_none=True), ensure_ascii=False) if known else None
+
+
+def _prepare_next_turn(snapshot: SessionSnapshot):
+    """Work for the next answer that does not depend on it, done while the user is talking."""
+    text = _known_json(snapshot)
+    if text and snapshot.phase == "interview" and settings.is_external("chat"):
+        def run():
+            try:
+                _filter_known(text)
+            except Exception:
+                pass  # The next turn filters again and reports any problem.
+        _background.submit(run)
+
+
 class TurnRequest(Command):
     text: str = Field(min_length=1, max_length=4000)
 
@@ -41,10 +86,12 @@ class TurnResponse(Model):
 
 
 class Proposal(Model):
-    action: Literal["clarify", "save", "unknown", "answer_question", "check_subject"]
-    # Accepted for provider compatibility; only the backend supplies spoken text.
+    action: Literal["clarify", "save", "unknown", "answer_question", "explain", "check_subject"]
+    # Optional warmth before the fixed server question; never controls progression.
+    bridge: str = Field(default="", max_length=400)
+    # Accepted for provider compatibility; the server supplies the actual question.
     reply: str = Field(default="", max_length=2000)
-    facts: Facts
+    facts: Facts = Field(default_factory=Facts)
 
 
 INSTRUCTIONS = """Extract observations for an Austrian Pflegegeld preparation
@@ -55,9 +102,16 @@ THE SERVER OWNS A FIXED STATE MACHINE:
 - A complete answer advances immediately, regardless of your action or reply.
 - An incomplete or contradictory answer gets ONE clarification for that entire
   activity. After that reply, the server advances, recording unknown if needed.
-- Do not generate questions, acknowledgements, recaps or interview instructions.
-  Leave reply empty. Never choose the next activity, approve a section, calculate
+- Do not generate questions, recaps or interview instructions. Leave reply empty.
+  Never choose the next activity, approve a section, calculate
   hours, diagnose, promise benefits or finish a report.
+HOW TO TALK: be a kind, patient helper, using everyday words. In German use Sie.
+Optionally put one or two warm statements in bridge, without questions, personal
+details or a list of facts. Vary the wording. Only lead to another topic when it
+matches CONTEXT.next_topic_if_complete. The server adds its fixed question.
+For confusion use explain; for a question about what this activity means use
+answer_question. The server explains it simply using CONTEXT.plain_explanation,
+within the SAME single clarification. Neither action buys extra turns.
 CONTEXT.active_prompt is the question the user is answering now. During
 clarification interpret short replies in that context, together with known_facts
 and the main activity. Preserve earlier supported facts; add only what this
@@ -91,7 +145,7 @@ user mentions as a subtask (for example eating, incontinence care, cleaning),
 because the parts count separately.
 Use action clarify for incomplete or contradictory answers (with supported facts),
 check_subject only for the inconsistency described above,
-answer_question if the user asks what something means, and save when complete.
+explain or answer_question if the user asks what something means, and save when complete.
 A genuine inability to know is action unknown with facts.unknown_reason. This
 records an explicit unknown immediately. The backend validates every
 proposal. Do not propose source_quote: the server attaches the filtered user's
@@ -101,30 +155,87 @@ addresses are not needed.
 Do not offer medical treatment advice."""
 
 
+# What each question is really about, in everyday words with one example. The model
+# uses this to explain when the person is unsure; it is never read out as a form.
+_PLAIN = {
+    "dressing": ("Es geht darum, ob das Anziehen und Ausziehen allein klappt, zum Beispiel Knöpfe, Socken oder Schuhe, oder ob jemand hilft, erinnert oder die Kleidung herrichtet.",
+                 "This is about whether getting dressed and undressed works alone, for example buttons, socks or shoes, or whether someone helps, reminds or lays out the clothes."),
+    "body_care": ("Es geht ums Waschen, Duschen oder Baden und die Zähne. Zum Beispiel: Braucht es Hilfe beim Einsteigen in die Dusche, beim Rückenwaschen, oder muss jemand daran erinnern?",
+                  "This is about washing, showering or bathing and teeth. For example: is help needed getting into the shower, washing the back, or does someone need to remind?"),
+    "medication": ("Es geht darum, ob die Tabletten allein richtig und zur richtigen Zeit genommen werden, oder ob jemand sie herrichtet, daran erinnert oder dabei aufpasst. Ohne Medikamente ist dieser Punkt einfach erledigt.",
+                   "This is about whether tablets are taken correctly and on time alone, or whether someone sorts them, reminds or keeps an eye on it. Without any medication this point is simply done."),
+    "toilet": ("Es geht darum, ob der Weg zur Toilette, das Hinsetzen, Aufstehen und Saubermachen allein klappt, und ob bei Inkontinenz Hilfe nötig ist, etwa beim Wechseln von Einlagen.",
+               "This is about whether getting to the toilet, sitting down, getting up and cleaning up works alone, and whether help is needed with incontinence, for example changing pads."),
+    "meal_prep": ("Es geht darum, ob eine einfache Mahlzeit allein zubereitet und gegessen werden kann, zum Beispiel ein Brot streichen, etwas aufwärmen, schneiden, oder ob jemand ans Essen erinnern muss.",
+                  "This is about whether a simple meal can be prepared and eaten alone, for example making a sandwich, warming something up, cutting food, or whether someone has to remind about eating."),
+    "moving_inside": ("Es geht darum, wie sicher das Aufstehen und das Gehen in der eigenen Wohnung klappt, zum Beispiel vom Bett ins Bad, mit oder ohne Gehhilfe, und ob jemand stützen muss.",
+                      "This is about how safely getting up and walking at home works, for example from the bed to the bathroom, with or without a walking aid, and whether someone needs to support."),
+    "shopping": ("Es geht um den Haushalt: Einkaufen, Putzen, Wäsche, Heizen und Begleitung zum Arzt. Wichtig ist, was wegen der Gesundheit nicht mehr allein geht, nicht wer es aus Gewohnheit macht.",
+                 "This is about the household: shopping, cleaning, laundry, heating and being accompanied to the doctor. What matters is what can no longer be done alone because of health, not who does it out of habit."),
+    "supervision": ("Es geht darum, ob es sicher ist, allein zu Hause zu sein, zum Beispiel ob der Herd vergessen wird, man sich verirrt oder stürzen könnte, und ob ein Arzt eine Demenz festgestellt hat.",
+                    "This is about whether it is safe to be home alone, for example whether the stove gets forgotten, someone gets lost or might fall, and whether a doctor has diagnosed dementia."),
+}
+_PLAIN_FIELDS = {
+    "ability": ("Ich möchte nur wissen, ob es ganz allein geht, mit ein bisschen Unterstützung, oder nur, wenn jemand viel hilft.",
+                "I'd just like to know whether it works completely alone, with a little support, or only when someone helps a lot."),
+    "help_type": ("Hilfe kann ganz verschieden aussehen: selbst mit anpacken, daran erinnern und anleiten, oder einfach zur Sicherheit dabei sein.",
+                  "Help can look very different: doing it hands-on, reminding and guiding, or simply being there for safety."),
+    "frequency": ("Eine ungefähre Angabe reicht völlig, zum Beispiel jeden Tag, ein paar Mal pro Woche oder nur ab und zu.",
+                  "A rough idea is completely fine, for example every day, a few times a week or only now and then."),
+    "reason": ("Ich meine, woran es liegt: zum Beispiel Schmerzen, Schwindel, wenig Kraft, schlechtes Sehen oder Vergesslichkeit.",
+               "I mean what makes it hard: for example pain, dizziness, little strength, poor eyesight or forgetfulness."),
+    "diagnosed_dementia": ("Es zählt nur, ob ein Arzt das schon einmal festgestellt hat. Wenn Sie es nicht wissen, ist das auch in Ordnung.",
+                           "All that counts is whether a doctor has ever diagnosed it. If you don't know, that's fine too."),
+}
+
+
+def _next_topic(snapshot: SessionSnapshot) -> str | None:
+    """The actual next unanswered activity, including selective repeats/review."""
+    if snapshot.phase != "interview" or not snapshot.question_id:
+        return None
+    section = next(section for section in snapshot.sections if section.id == snapshot.section_id)
+    current = next(index for index, question in enumerate(section.questions) if question.id == snapshot.question_id)
+    for question in section.questions[current + 1:]:
+        if question.id not in snapshot.answers:
+            return getattr(question.label, snapshot.lang)
+    return "Abschnitt prüfen" if snapshot.lang == "de" else "section review"
+
+
+def plain_explanation(snapshot: SessionSnapshot) -> dict[str, str] | None:
+    if not snapshot.question_id:
+        return None
+    index = 1 if snapshot.lang == "en" else 0
+    focus = snapshot.missing_fields[0] if snapshot.missing_fields else None
+    result = {"question": _PLAIN[snapshot.question_id][index]} if snapshot.question_id in _PLAIN else {}
+    if focus in _PLAIN_FIELDS:
+        result["missing_item"] = _PLAIN_FIELDS[focus][index]
+    return result or None
+
+
 # One natural follow-up per missing item, addressed to the user ("you" / "Sie").
 _FOLLOW_UPS = {
-    "ability": ("Schaffen Sie das allein, mit etwas Hilfe oder nur mit viel Hilfe?",
-                "Do you manage this on your own, with some help, or only with a lot of help?"),
-    "help_type": ("Welche Hilfe brauchen Sie dabei: körperliche Hilfe, Erinnerungen oder jemanden, der zur Sicherheit dabei ist?",
-                  "What kind of help do you need: hands-on help, reminders, or someone nearby for safety?"),
-    "frequency": ("Wie oft brauchen Sie diese Hilfe?", "How often do you need this help?"),
-    "reason": ("Was macht Ihnen das schwer?", "What makes this difficult for you?"),
+    "ability": ("Wie gut klappt das denn: ganz allein, mit ein bisschen Hilfe oder eher nur mit viel Unterstützung?",
+                "How well does that work for you: completely on your own, with a little help, or only with a lot of support?"),
+    "help_type": ("Wie hilft man Ihnen dabei – packt jemand mit an, erinnert Sie jemand, oder ist einfach jemand zur Sicherheit in der Nähe?",
+                  "How do others help you with it – by lending a hand, by reminding you, or by simply staying nearby to be safe?"),
+    "frequency": ("Wie oft ist das ungefähr nötig – jeden Tag oder eher ab und zu?", "Roughly how often is that needed – every day, or more now and then?"),
+    "reason": ("Woran liegt es, dass das schwerfällt?", "What is it that makes this hard for you?"),
     "source": ("Beantworten Sie die Fragen für sich selbst oder für jemand anderen?",
                "Are you answering for yourself or for someone else?"),
     "source_quote": ("Können Sie ein typisches Beispiel beschreiben?", "Could you describe a typical example?"),
     "unknown_reason": ("Warum lässt sich das schwer sagen?", "What makes this hard to say?"),
-    "diagnosed_dementia": ("Hat ein Arzt bei Ihnen eine Demenz oder eine schwere psychische Beeinträchtigung festgestellt?",
-                           "Has a doctor diagnosed you with dementia or a severe psychological impairment?"),
+    "diagnosed_dementia": ("Hat ein Arzt bei Ihnen schon einmal eine Demenz oder eine ähnliche Erkrankung des Gedächtnisses festgestellt?",
+                           "Has a doctor ever diagnosed you with dementia or a similar memory condition?"),
 }
 
 
 # The same follow-ups about someone the user cares for ({who}, {nom}, {dat}: see assessment.phrase).
 _FOLLOW_UPS_OTHER = {
-    "ability": ("Schafft {nom} das allein, mit etwas Hilfe oder nur mit viel Hilfe?",
-                "Does {who} manage this alone, with some help, or only with a lot of help?"),
-    "help_type": ("Welche Hilfe braucht {nom} dabei: körperliche Hilfe, Erinnerungen oder jemanden, der zur Sicherheit dabei ist?",
-                  "What kind of help does {who} need: hands-on help, reminders, or someone nearby for safety?"),
-    "frequency": ("Wie oft braucht {nom} diese Hilfe?", "How often does {who} need this help?"),
+    "ability": ("Wie gut klappt das bei {dat}: ganz allein, mit ein bisschen Hilfe oder eher nur mit viel Unterstützung?",
+                "How well does that work for {who}: completely alone, with a little help, or only with a lot of support?"),
+    "help_type": ("Wie hilft man {dat} dabei – packt jemand mit an, wird erinnert, oder ist einfach jemand zur Sicherheit in der Nähe?",
+                  "How do others help {who} with it – by lending a hand, by reminding, or by simply staying nearby to be safe?"),
+    "frequency": ("Wie oft ist das ungefähr nötig – jeden Tag oder eher ab und zu?", "Roughly how often is that needed – every day, or more now and then?"),
     "reason": ("Was macht {dat} das schwer?", "What makes this difficult for {who}?"),
     "diagnosed_dementia": ("Hat ein Arzt bei {dat} eine Demenz oder eine schwere psychische Beeinträchtigung festgestellt?",
                            "Has a doctor diagnosed {who} with dementia or a severe psychological impairment?"),
@@ -262,8 +373,10 @@ def _parse_proposal(raw: str) -> Proposal:
             raise
     if isinstance(data.get("arguments"), dict):
         data = data["arguments"]
-    action = data.get("action") if data.get("action") in ("clarify", "save", "unknown", "answer_question", "check_subject") else "clarify"
+    action = data.get("action") if data.get("action") in (
+        "clarify", "save", "unknown", "answer_question", "explain", "check_subject") else "clarify"
     reply = data.get("reply") if isinstance(data.get("reply"), str) else ""
+    bridge = data.get("bridge") if isinstance(data.get("bridge"), str) else ""
     facts_in = data.get("facts") if isinstance(data.get("facts"), dict) else {}
     if set(facts_in) == {"Facts"} and isinstance(facts_in["Facts"], dict):
         facts_in = facts_in["Facts"]  # some local models wrap the facts in their schema name
@@ -278,7 +391,74 @@ def _parse_proposal(raw: str) -> Proposal:
             facts[key] = value
         except ValidationError:
             continue
-    return Proposal.model_validate({"action": action, "reply": reply[:2000], "facts": facts})
+    return Proposal.model_validate({"action": action, "bridge": bridge[:400], "reply": reply[:2000], "facts": facts})
+
+
+# Phrases spoken by the browser itself (voiceCopy.ts). Listed here only so their
+# speech can be prepared and shared; a changed copy simply misses the cache.
+_BROWSER_PHRASES = {
+    "de": ("Hallo! Geht es um Sie selbst oder um jemanden, den Sie betreuen?",
+           "Um wen geht es, zum Beispiel um Ihre Mutter, Ihren Vater oder Ihren Partner?",
+           "Nehmen Sie sich einen Moment, um Ihre Angaben zu prüfen. Markieren Sie die Antworten, die wir wiederholen sollen, oder fahren Sie fort.",
+           "Ihr Bericht ist bereit."),
+    "en": ("Hello! Are we talking about you, or about someone you care for?",
+           "Who is it, for example your mother, your father or your partner?",
+           "Let's take a moment to check what we recorded. Select any answers you'd like to repeat, or continue when everything looks right.",
+           "Your report is ready."),
+}
+
+
+def prompts_for(subject: Subject | None, lang: str, after: str | None = None) -> list[str]:
+    """Fixed prompts for one person, most likely next first: following questions, then follow-ups."""
+    ids = list(assessment.QUESTIONS)
+    if after in ids:
+        ids = ids[ids.index(after) + 1:] + ids[:ids.index(after) + 1]
+    questions = [assessment.prompt_for(question_id, subject, lang) for question_id in ids]
+    order = ("help_type", "frequency", "reason", "ability", "diagnosed_dementia", "source_quote", "unknown_reason")
+    if is_self(subject):
+        follow_ups = [_FOLLOW_UPS[key][1 if lang == "en" else 0] for key in order if key in _FOLLOW_UPS]
+    else:
+        follow_ups = [assessment.phrase(*_FOLLOW_UPS_OTHER[key], subject, lang) for key in order if key in _FOLLOW_UPS_OTHER]
+    return questions + follow_ups
+
+
+@lru_cache(maxsize=2)
+def fixed_prompts(lang: str) -> frozenset[str]:
+    """Every server-generated fixed prompt in one language, for every possible person."""
+    subjects = [_SubjectModel(kind="self")] + [_SubjectModel(kind="other", relation=key) for key in RELATIONS]
+    texts = {text for subject in subjects for text in prompts_for(subject, lang)}
+    texts.update(_BROWSER_PHRASES.get(lang, ()))
+    texts.update({_ask_subject(lang), _ask_who(lang)})
+    return frozenset(texts)
+
+
+def is_fixed_prompt(text: str, lang: str) -> bool:
+    return lang in ("de", "en") and text in fixed_prompts(lang)
+
+
+def startup_phrases() -> list[tuple[str, str]]:
+    """Prepared at server start: greetings and the first questions about oneself."""
+    items = []
+    for lang in ("de", "en"):
+        items += [(_BROWSER_PHRASES[lang][0], lang), (_BROWSER_PHRASES[lang][1], lang)]
+        items += [(text, lang) for text in prompts_for(_SubjectModel(kind="self"), lang)[:2]]
+    return items
+
+
+def _prepare_speech(response: "TurnResponse"):
+    """Start the reply's speech now, and queue the next likely prompts. Never raises."""
+    session = response.session
+    try:
+        _prepare_next_turn(session)
+    except Exception:
+        pass
+    try:
+        from .synthesis_api import prefetch_reply, prewarm
+        prefetch_reply(response.reply, session.lang, session.id)
+        if session.subject and session.phase == "interview":
+            prewarm([(text, session.lang) for text in prompts_for(session.subject, session.lang, session.question_id)])
+    except Exception:
+        pass  # Speech is then prepared on request, as before.
 
 
 # Readiness is decided locally from the person's intent, never by a provider.
@@ -346,13 +526,14 @@ def _readiness(text: str) -> str:
 
 def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
     """Privacy guard precedes client creation and every provider request."""
-    safe_text = sanitize_for("chat", safe_text)
+    if safe_text != _prefiltered.get():
+        safe_text = sanitize_for("chat", safe_text)
     question = assessment.QUESTIONS.get(snapshot.question_id)
     # Structured form fields may have been entered before a conversational turn.
-    # Re-filter ALL patient-derived context, not just the newest utterance.
-    known = snapshot.answers.get(snapshot.question_id) if snapshot.question_id else None
-    safe_known = (sanitize_for("chat", json.dumps(known.facts.model_dump(exclude_none=True), ensure_ascii=False))
-                  if known else "{}")
+    # Re-filter ALL patient-derived context, not just the newest utterance
+    # (usually already done in the background after the previous turn).
+    known_text = _known_json(snapshot)
+    safe_known = _filter_known(known_text) if known_text else "{}"
     subject = ({"about": "the user themselves"} if is_self(snapshot.subject) else
                {"about": "another person", "phrase": describe(snapshot.subject, snapshot.lang),
                 "relation": snapshot.subject.relation or "person"})
@@ -363,48 +544,79 @@ def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
                "question": question.model_dump() if question else None,
                "missing_fields": snapshot.missing_fields,
                "next_observation": next_observation(snapshot),
+               "plain_explanation": plain_explanation(snapshot),
+               "next_topic_if_complete": _next_topic(snapshot),
                "known_facts": safe_known}
     tool = {
         "name": "record_interview_turn",
         "description": "Extract supported observations from the answer. The server controls all questions and transitions.",
         "parameters": tool_schema(),
     }
-    try:
-        with debug_log.step("openai" if settings.chat == "openai" else f"chat_{settings.chat}"):
-            arguments = chat_providers.call_tool(
-                INSTRUCTIONS,
-                "CONTEXT\n" + json.dumps(context, ensure_ascii=False) + "\nUSER ANSWER\n" + safe_text,
-                tool)
-        # Do not expose or retain provider-generated identifiers either.
+    user_message = "CONTEXT\n" + json.dumps(context, ensure_ascii=False) + "\nUSER ANSWER\n" + safe_text
+    attempts = 2  # one quiet retry: a malformed reply is usually fine the second time
+    for attempt in range(1, attempts + 1):
         try:
-            safe_result = sanitize_for("chat", arguments)
+            with debug_log.step("openai" if settings.chat == "openai" else f"chat_{settings.chat}"):
+                arguments = chat_providers.call_tool(INSTRUCTIONS, user_message, tool)
+            # Do not expose or retain provider-generated identifiers either.
+            try:
+                safe_result = sanitize_for("chat", arguments)
+            except PrivacyBlocked:
+                # The already-filtered request was sent; do not label a rejected
+                # provider reply as a pre-request privacy block.
+                debug_log.note(chat_failure="privacy_filter_on_reply", chat_attempts=attempt)
+                raise assessment.AssessmentError(502, "The assistant's reply could not be verified. Please try again.", "assistant_failed") from None
+            return _parse_proposal(safe_result)
         except PrivacyBlocked:
-            # The already-filtered request was sent; do not label a rejected
-            # provider reply as a pre-request privacy block.
-            raise assessment.AssessmentError(502, "The assistant's reply could not be verified. Please rephrase or use the structured form.", "assistant_failed") from None
-        return _parse_proposal(safe_result)
-    except PrivacyBlocked:
-        raise
-    except httpx.HTTPStatusError as error:
-        status = error.response.status_code
-        reason = "ai_unavailable"
-        if status in {401, 403}:
-            message = "The AI service did not accept the server's API credentials. Please check the server API configuration."
-        elif status == 429:
-            message = "The AI service's usage or credit limit has been reached. Please check API billing and limits or try again later."
-            reason = "ai_limit"
-        elif status in {400, 404, 422}:
-            message = "The AI service rejected this request. Please check the configured model and request settings."
-        else:
-            message = "The AI service is temporarily unavailable. Please try again later."
-        raise assessment.AssessmentError(503, message, reason) from None
-    except httpx.HTTPError:
-        raise assessment.AssessmentError(502, "The assistant could not process this answer. Please try again or use the structured form.", "assistant_failed") from None
-    except (ValidationError, ValueError, KeyError, IndexError, TypeError):
-        # A received but unusable extraction counts as unclear, including local
-        # free-text output or a missing tool call. No provider text is retained.
-        debug_log.note(extraction="invalid")
-        return Proposal(action="clarify", facts=Facts())
+            raise
+        except httpx.HTTPStatusError as error:
+            status = error.response.status_code
+            debug_log.note(chat_failure=f"http_{status}", chat_attempts=attempt)
+            if status in {400, 401, 403, 404, 422, 429} or attempt == attempts:
+                reason = "ai_limit" if status == 429 else "ai_unavailable"
+                raise assessment.AssessmentError(503, _CONFIG_ERRORS.get(status, _CONFIG_ERRORS[0]), reason) from None
+        except (httpx.ConnectError, httpx.RemoteProtocolError) as error:
+            debug_log.note(chat_failure=type(error).__name__, chat_attempts=attempt)
+            if attempt == attempts:
+                raise assessment.AssessmentError(503, _CONFIG_ERRORS[0], "ai_unavailable") from None
+        except httpx.HTTPError as error:
+            # No usable response arrived: retain the exact FSM state for retry.
+            debug_log.note(chat_failure=type(error).__name__, chat_attempts=attempt)
+            raise assessment.AssessmentError(502, "The assistant could not process this answer. Please try again.", "assistant_failed") from None
+        except (ValidationError, ValueError, KeyError, IndexError, TypeError) as error:
+            # Retry received but unusable output quietly once. If still unusable,
+            # it counts as ONE unclear user answer, within the session FSM limit.
+            debug_log.note(chat_failure=type(error).__name__, chat_attempts=attempt)
+    return _model_failed(snapshot)
+
+
+_CONFIG_ERRORS = {
+    0: "The AI service is temporarily unavailable. Please try again later.",
+    401: "The AI service did not accept the server's API credentials. Please check the server API configuration.",
+    403: "The AI service did not accept the server's API credentials. Please check the server API configuration.",
+    429: "The AI service's usage or credit limit has been reached. Please check API billing and limits or try again later.",
+    400: "The AI service rejected this request. Please check the configured model and request settings.",
+    404: "The AI service rejected this request. Please check the configured model and request settings.",
+    422: "The AI service rejected this request. Please check the configured model and request settings.",
+}
+
+
+def _skip_bridge(lang: str) -> str:
+    return ("Kein Problem, das lassen wir einfach offen. Das kann die Gutachterin beim Termin noch genauer fragen."
+            if lang == "de" else
+            "No problem, let's simply leave that open. The assessor can ask about it in more detail at the visit.")
+
+
+def _join(bridge: str, reply: str) -> str:
+    bridge = bridge.strip()
+    if bridge and bridge[-1] not in ".!…":
+        bridge += "."
+    return f"{bridge} {reply.strip()}".strip()
+
+
+def _model_failed(snapshot: SessionSnapshot) -> Proposal:
+    return Proposal(action="clarify", bridge=("Entschuldigung, das habe ich gerade nicht ganz mitbekommen."
+        if snapshot.lang == "de" else "Sorry, I didn't quite catch that just now."))
 
 
 @dataclass
@@ -443,6 +655,7 @@ class Conversation:
         cache.expires_at = time.monotonic() + response.session.expires_in_seconds
         while len(cache.results) > 32:
             cache.results.popitem(last=False)
+        _prepare_speech(response)
 
     def turn(self, session_id: str, token: str, req: TurnRequest) -> TurnResponse:
         snapshot = assessment.store.get(session_id, token)
@@ -481,7 +694,11 @@ class Conversation:
             if not chat_providers.configured():
                 raise assessment.AssessmentError(503, "The conversational assistant is unavailable. Please use the structured form.", "ai_unavailable")
             safe_text = sanitize_for("chat", req.text)
-            result = propose(snapshot, safe_text)
+            marker = _prefiltered.set(safe_text)
+            try:
+                result = propose(snapshot, safe_text)
+            finally:
+                _prefiltered.reset(marker)
             if assessment.store.get(session_id, token).revision != snapshot.revision:
                 raise assessment.AssessmentError(409, "The interview changed while the assistant was replying. Please review the current question.")
             # Facts are proposals; the session FSM alone decides whether to
@@ -518,7 +735,7 @@ class Conversation:
             debug_log.note(fsm_event=("clarify_once" if next_snapshot.clarification_used else
                 "unknown_recorded" if answer and answer.status == "unknown" else "answer_recorded"))
             return self._reply(cache, req, fingerprint, session_id, token, next_snapshot,
-                               self._next_prompt(next_snapshot), safe_text,
+                               self._spoken_reply(snapshot, next_snapshot, result), safe_text,
                                privacy_redacted=safe_text != req.text)
 
     @staticmethod
@@ -539,11 +756,26 @@ class Conversation:
         return Localized(**prompts)
 
     @staticmethod
+    def _spoken_reply(before: SessionSnapshot, after: SessionSnapshot, result: Proposal) -> str:
+        """Keep warmth/explanations without handing question control to the model."""
+        reply = Conversation._next_prompt(after)
+        if after.clarification_used and result.action in {"explain", "answer_question"}:
+            context = plain_explanation(after) or {}
+            explanation = context.get("missing_item") or context.get("question", "")
+            # Activity examples can contain a second question; use a statement only.
+            explanation = re.split(r"(?<=[.!?])\s+", explanation)[0]
+            if explanation and "?" not in explanation:
+                reply = _join(explanation, reply)
+        answer = after.answers.get(before.question_id)
+        bridge = _skip_bridge(before.lang) if answer and answer.status == "unknown" else result.bridge
+        if settings.warm_replies and bridge and "?" not in bridge:
+            reply = _join(bridge, reply)
+        return reply
+
+    @staticmethod
     def _next_prompt(snapshot: SessionSnapshot) -> str:
         if snapshot.phase == "section_review":
-            return ("Bitte prüfen und korrigieren Sie die Angaben dieses Abschnitts. Erst Ihre Bestätigung setzt das Gespräch fort."
-                    if snapshot.lang == "de" else
-                    "Please review and correct this section. The interview continues only after you confirm it.")
+            return _BROWSER_PHRASES[snapshot.lang][2]
         return current_question(snapshot)
 
     def _reply(self, cache, req, fingerprint, session_id, token, snapshot, reply, safe_text, privacy_redacted=None):
