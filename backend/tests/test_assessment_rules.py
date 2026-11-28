@@ -138,3 +138,17 @@ def test_help_with_everything_in_the_household_counts_all_parts():
               source_quote="She needs help with everything.")
     parts = {l.activity_id for l in estimate(session).lines if l.question_id == "shopping"}
     assert parts == {"shopping", "cleaning", "laundry", "heating", "mobility_outside"}
+
+
+def test_household_task_done_together_as_always_is_not_help():
+    from app.assessment_rules import _activities_for
+    from app.assessment_models import Answer
+    rule = {"group": "household", "subtasks": {"obtain_necessities": "shopping", "clean_home": "cleaning", "laundry": "laundry"}}
+    answer = Answer(question_id="shopping", status="confirmed", facts=Facts(
+        ability="partial", physical_help=True, frequency="weekly", source="relative",
+        source_quote="Einkaufen und Putzen mache ich für ihn, die Wäsche machen wir zusammen wie immer.",
+        reason="Einkaufen und Putzen übernommen, Wäsche gemeinsam gemacht."))
+    assert _activities_for(answer, rule) == ["shopping", "cleaning"]
+    helped = answer.model_copy(update={"facts": answer.facts.model_copy(update={
+        "source_quote": "Die Wäsche machen wir zusammen, ich helfe beim Aufhängen.", "reason": None})})
+    assert _activities_for(helped, rule) == ["laundry"]

@@ -100,6 +100,22 @@ _SUBTASK_WORDS = {
     "prepare_meal": r"koch|zubereit|essen mach|cook|prepare",
     "eat_meal": r"füttern|anreich|schneid|beim essen helf|feed|cut (?:her|his|the) food",
 }
+_AS_ALWAYS = re.compile(r"wie (?:schon )?immer|schon immer|as (?:we )?always|like always")
+_TOGETHER = re.compile(r"\b(?:zusammen|gemeinsam|together)\b")
+_HELP_VERB = re.compile(r"helf|hilf|unterstütz|help|assist")
+
+
+def _non_habit_clauses(words: str) -> list[str]:
+    """Clauses that may name help: drops "together as always" and "together" with no help said."""
+    kept = []
+    for sentence in re.split(r"[.;:!?\n]", words):
+        clauses = re.split(r",|\bund\b|\band\b|\baber\b|\bbut\b", sentence)
+        for index, clause in enumerate(clauses):
+            rest = " ".join(clauses[index:])
+            if _AS_ALWAYS.search(clause) or (_TOGETHER.search(clause) and not _HELP_VERB.search(rest)):
+                continue
+            kept.append(clause)
+    return kept
 _EVERYTHING = r"\balles\b|\bganz(?:en)? haushalt|everything|all of it|whole household"
 
 
@@ -111,8 +127,10 @@ def _activities_for(answer: Answer, rule: dict) -> list[str]:
         if picked:
             return list(dict.fromkeys(picked))
         words = " ".join(filter(None, [answer.facts.source_quote, answer.facts.notes, answer.facts.reason])).lower()
+        # "Die Wäsche machen wir zusammen wie immer": shared as always is a habit, not help.
+        clauses = _non_habit_clauses(words)
         named = [rule["subtasks"][key] for key, pattern in _SUBTASK_WORDS.items()
-                 if key in rule["subtasks"] and re.search(pattern, words)]
+                 if key in rule["subtasks"] and any(re.search(pattern, c) for c in clauses)]
         if rule.get("group") == "household" and answer.facts.ability == "dependent" and re.search(_EVERYTHING, words):
             named = list(rule["subtasks"].values())  # "I do everything in the household"
         return list(dict.fromkeys(named))
