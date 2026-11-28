@@ -641,6 +641,41 @@ def _readiness(text: str) -> str:
     return "question" if not positive and text.strip().endswith("?") else "unclear"
 
 
+_TEXT_FACTS = ("reason", "notes", "aids", "unknown_reason", "source_quote")
+
+
+def _filter_proposal_text(raw: str, already_filtered: tuple[str, ...]) -> Proposal | None:
+    """Privacy-filter only the reply's free text, not its whole JSON (keys, brackets, empty fields).
+
+    Text the model copied from the already-filtered input has nothing new to hide and is
+    not filtered again. Everything else goes through the filter in one pass. Returns None
+    when the reply can't be parsed, so the caller filters the raw text as before.
+    """
+    try:
+        with debug_log.step("chat_parse"):
+            proposal = _parse_proposal(raw)
+    except Exception:
+        return None
+    fields = [("bridge", proposal.bridge), ("reply", proposal.reply)]
+    fields += [(f"facts.{key}", getattr(proposal.facts, key)) for key in _TEXT_FACTS]
+    pending = [(name, value) for name, value in fields
+               if value and value.strip() and not any(value in known for known in already_filtered if known)]
+    debug_log.note(output_privacy_texts=len(pending))
+    if not pending:
+        return proposal
+    joined = sanitize_for("chat", "\n\n".join(value for _, value in pending))
+    parts = joined.split("\n\n")
+    if len(parts) != len(pending):
+        parts = [sanitize_for("chat", value) for _, value in pending]
+    facts_update, top_update = {}, {}
+    for (name, _), value in zip(pending, parts):
+        if name.startswith("facts."):
+            facts_update[name[6:]] = value
+        else:
+            top_update[name] = value
+    return proposal.model_copy(update={**top_update, "facts": proposal.facts.model_copy(update=facts_update)})
+
+
 def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
     """Privacy guard precedes client creation and every provider request."""
     if safe_text != _prefiltered.get():
@@ -680,14 +715,16 @@ def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
             # Do not expose or retain provider-generated identifiers either.
             try:
                 with debug_log.step("chat_output_privacy"):
-                    safe_result = sanitize_for("chat", arguments)
+                    filtered = _filter_proposal_text(arguments, (safe_text, safe_known))
             except PrivacyBlocked:
                 # The already-filtered request was sent; do not label a rejected
                 # provider reply as a pre-request privacy block.
                 debug_log.note(chat_failure="privacy_filter_on_reply", chat_attempts=attempt)
                 raise assessment.AssessmentError(502, "The assistant's reply could not be verified. Please try again.", "assistant_failed") from None
+            if filtered is not None:
+                return filtered
             with debug_log.step("chat_parse"):
-                return _parse_proposal(safe_result)
+                return _parse_proposal(sanitize_for("chat", arguments))
         except PrivacyBlocked:
             raise
         except httpx.HTTPStatusError as error:

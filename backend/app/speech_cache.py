@@ -192,8 +192,9 @@ async def _produce(text: str, lang: str, synthesize: Synthesizer, filter_text: F
             result = await synthesize(safe, lang)
     finally:
         _synth_slots.release()
+    # The provider's text is normally exactly what was sent (already filtered): no second pass then.
     with debug_log.step("tts_privacy_output"):
-        verified = await run_in_threadpool(filter_text, result.text)
+        verified = result.text if result.text == safe else await run_in_threadpool(filter_text, result.text)
     if verified != result.text:
         raise PrivacyBlocked("privacy_filter_failed")
     return result

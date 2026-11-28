@@ -70,7 +70,8 @@ def test_every_assistant_utterance_is_locally_filtered_before_tts(client, monkey
     assert response.headers["cache-control"] == "no-store"
     assert "Alice" not in response.text and "synthetic-key" not in response.text
     assert response.json()["text"] == "Hello [PRIVATE_PERSON]"
-    assert events == ["local-filter", "elevenlabs", "local-filter"]
+    # The provider echoed exactly the filtered text, so it is not filtered a second time.
+    assert events == ["local-filter", "elevenlabs"]
     assert client.get(base, headers=headers).json()["revision"] == snapshot["revision"]
 
 
@@ -398,3 +399,17 @@ def test_capability_requires_voice_exact_model_and_local_filter(client, monkeypa
     monkeypatch.setattr(settings, "elevenlabs_model", "eleven_turbo_v2_5")
     assert client.get("/api/assessment/config").json()["tts_available"] is False
     assert "synthetic-key" not in client.get("/api/assessment/config").text
+
+
+def test_a_provider_text_that_differs_is_still_verified(client, monkeypatch):
+    base, headers, _, _ = begin(client)
+    events = []
+    def sanitize(text):
+        events.append(text)
+        return text.replace("Alice", "[PRIVATE_PERSON]")
+    async def synthesize(text, lang):
+        return result("Hello Alice")  # provider "normalized" the text and brought a name back
+    monkeypatch.setattr(route, "sanitize_for_external", sanitize)
+    monkeypatch.setattr(route, "synthesize_filtered", synthesize)
+    response = client.post(base + "/speech", headers=headers, json={"revision": 0, "text": "Hello Alice"})
+    assert events == ["Hello Alice", "Hello Alice"] and response.status_code >= 500

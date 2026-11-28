@@ -335,3 +335,18 @@ def test_model_saying_cannot_do_it_at_all_is_daily_without_asking_how_often(read
     dressing = body["session"]["answers"]["dressing"]
     assert dressing["facts"]["frequency"] == "daily" and dressing["facts"]["physical_help"] is True
     assert body["session"]["question_id"] == "body_care"
+
+
+def test_model_reply_privacy_filter_only_sees_new_free_text(monkeypatch):
+    seen = []
+    def fake_filter(component, text):
+        seen.append(text)
+        return text.replace("Maria", "[PRIVATE_PERSON]")
+    monkeypatch.setattr(chat, "sanitize_for", fake_filter)
+    raw = ('{"action":"save","bridge":"Thanks, Maria helps a lot.","reply":"","facts":{"ability":"partial",'
+           '"physical_help":true,"reason":"I hold her arm at the tub.","frequency":"daily"}}')
+    result = chat._filter_proposal_text(raw, ("Hmm, I hold her arm at the tub.", "{}"))
+    assert seen == ["Thanks, Maria helps a lot."]          # one pass, only the new text, no JSON
+    assert result.bridge == "Thanks, [PRIVATE_PERSON] helps a lot."
+    assert result.facts.reason == "I hold her arm at the tub." and result.facts.ability == "partial"
+    assert chat._filter_proposal_text("not json at all", ("x",)) is None

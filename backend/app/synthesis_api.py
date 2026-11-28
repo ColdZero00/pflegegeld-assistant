@@ -97,8 +97,9 @@ async def speech(session_id: str, req: SpeechRequest, request: Request, token: T
         # Provider-normalized characters are also untrusted. Refuse
         # playback if the local filter detects any new identifier,
         # since replacing captions alone would leave it in the audio.
+        # The provider's text is normally exactly what was sent (already filtered): no second pass then.
         with debug_log.step("tts_privacy_output"):
-            verified = await run_in_threadpool(_filter, result.text)
+            verified = result.text if result.text == safe else await run_in_threadpool(_filter, result.text)
         if verified != result.text:
             raise PrivacyBlocked("privacy_filter_failed")
         speech_cache.store(req.text, snapshot.lang, scope, result)
