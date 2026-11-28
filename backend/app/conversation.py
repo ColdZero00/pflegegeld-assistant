@@ -835,6 +835,10 @@ class _Turns:
     expires_at: float = 0
 
 
+_SAID_UNKNOWN = re.compile(r"weiß\s+(?:ich\s+|es\s+|das\s+)?nicht|keine\s+ahnung|unterschiedlich|kommt\s+drauf\s+an|"
+                           r"don'?t\s+know|not\s+sure|no\s+idea|depends|varies", re.IGNORECASE)
+
+
 class Conversation:
     """Bounded ephemeral retry cache; only filtered text enters cached results."""
     def __init__(self):
@@ -1013,6 +1017,10 @@ class Conversation:
                     _MEDICAL_FINDING.search(safe_text) or (asked_finding and _YES_NO.search(safe_text)))):
                 debug_log.note(dropped_fact="diagnosed_dementia")
                 facts = facts.model_copy(update={"diagnosed_dementia": None})
+            # "How often" is only unknown when the person says so; otherwise it is asked.
+            if facts.frequency == "unknown" and not _SAID_UNKNOWN.search(safe_text):
+                debug_log.note(dropped_fact="frequency_unknown")
+                facts = facts.model_copy(update={"frequency": None})
             facts = facts.model_copy(update={"source_quote": quote, "source": source})
             # "Does X do it for you?" is not needed when the person says it is habit, not a need.
             helper = (_helper_mentioned(safe_text, snapshot.subject)

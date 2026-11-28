@@ -58,8 +58,28 @@ _INDEPENDENT = re.compile(
     r"klappt gut|geht gut|alles gut|herself|himself|myself|by (?:her|him|my)self|alone|on (?:her|his|my) own|"
     r"without (?:any )?help|no problem|no help|fine|independent(?:ly)?)\b", re.IGNORECASE)
 _UNKNOWN = re.compile(
-    r"^\W*(?:ich\s+)?(?:weiß\s+(?:ich\s+|es\s+|das\s+)?nicht(?:\s+genau)?|keine\s+ahnung|i\s+don'?t\s+know|"
+    r"^\W*(?:ich\s+|das\s+)?(?:weiß\s+(?:ich\s+|es\s+|das\s+)?nicht(?:\s+(?:so\s+)?genau)?|i'?m\s+not\s+sure|keine\s+ahnung|i\s+don'?t\s+know|"
     r"no\s+idea|not\s+sure|keine\s+angabe)\W*$", re.IGNORECASE)
+# "Can't be left alone" leaves no doubt that someone has to be near (only the dementia finding is still open).
+_NOT_ALONE = re.compile(
+    r"allein\w*\s+(?:lassen|bleiben)\s+(?:kann\s+(?:ich|man)\s+(?:sie|ihn)\s+)?(?:geht\s+|kann\s+\w+\s+)?(?:gar\s+)?nicht|"
+    r"(?:kann|darf)\s+(?:ich\s+)?(?:sie|ihn|man\s+\w+)\s+nicht\s+(?:mehr\s+)?allein|"
+    r"nicht\s+(?:mehr\s+)?allein\s+(?:lassen|bleiben)|immer\s+jemand\s+(?:da|in der nähe|bei)|"
+    r"(?:can'?t|cannot|can not)\s+(?:be\s+)?(?:left\s+|stay\s+)?alone|never\s+(?:be\s+)?left\s+alone|"
+    r"someone\s+(?:always\s+)?(?:has|needs)\s+to\s+be\s+(?:there|around|with)", re.IGNORECASE)
+# "Someone has to do all of it for him" – the whole household, nothing to ask about its scope.
+_ALL_FOR_THEM = re.compile(
+    r"\b(?:alles|den\s+ganzen\s+haushalt|komplett)\b.{0,40}\bfür\s+(?:ihn|sie|mich)\b|"
+    r"\bfür\s+(?:ihn|sie|mich)\b.{0,30}\b(?:alles|komplett)\b|"
+    r"\b(?:everything|all of it|the whole household)\b.{0,30}\bfor\s+(?:him|her|me)\b|"
+    r"\b(?:do|does)\s+(?:everything|it all|all of it)\s+for\s+(?:him|her|me)\b", re.IGNORECASE)
+# A watch, phone or app reminds – no person is needed for the tablets.
+_DEVICE_REMINDER = re.compile(
+    r"\b(?:uhr|handy|smartphone|wecker|app|alarm|phone|watch|smartwatch|timer)\b.{0,25}\b(?:erinner|remind)|"
+    r"\b(?:erinner|remind)\w*.{0,25}\b(?:uhr|handy|wecker|app|alarm|phone|watch|timer)\b", re.IGNORECASE)
+_PERSON_REMINDS = re.compile(
+    r"\b(?:ich|wir|tochter|sohn|frau|mann|pflegerin|i|we|daughter|son|wife|husband|carer|nurse)\b\s+(?:\w+\s+){0,2}"
+    r"(?:erinner|remind)|\b(?:wochenbox|herricht|richte|sortier|pill organi[sz]er|sorts?)\b", re.IGNORECASE)
 _FREQUENCY = {
     "daily": re.compile(r"täglich|jeden (?:tag|morgen|abend)|jede nacht|morgens und abends|mal (?:am|pro) tag|"
                         r"every (?:day|morning|evening|night)|daily|each day|times a day|a day\b", re.IGNORECASE),
@@ -106,6 +126,17 @@ def rules(snapshot: SessionSnapshot, text: str) -> FastResult | None:
     if focus in ("ability", "help_type") and _words(text) <= 18 and _CANNOT_AT_ALL.search(text) \
             and not re.search(r"\b(?:aber|außer|nur|but|except|only|sometimes|manchmal)\b", text, re.IGNORECASE):
         return FastResult("rules", "save", Facts(ability="dependent", physical_help=True), _bridge("help", snapshot))
+    if snapshot.question_id == "supervision" and focus in ("ability", "help_type") and _words(text) <= 25 \
+            and _NOT_ALONE.search(text):
+        return FastResult("rules", "save", Facts(ability="dependent", supervision=True, frequency="daily", reason=text),
+                          _bridge("help", snapshot))
+    if snapshot.question_id == "shopping" and focus in ("ability", "help_type") and _words(text) <= 20 \
+            and _ALL_FOR_THEM.search(text) and not re.search(r"\b(?:außer|nur|but|except|only)\b", text, re.IGNORECASE):
+        return FastResult("rules", "save", Facts(ability="dependent", physical_help=True, frequency="weekly", reason=text),
+                          _bridge("help", snapshot))
+    if snapshot.question_id == "medication" and focus == "ability" and _words(text) <= 18 and _DEVICE_REMINDER.search(text) \
+            and _INDEPENDENT.search(text) and not _PERSON_REMINDS.search(text):
+        return FastResult("rules", "save", Facts(ability="independent"), _bridge("independent", snapshot))
     helper_named = not is_self(snapshot.subject) and _HELPER_SELF.search(text)
     if focus == "ability" and _words(text) <= 18 and _independent(text) and not _HELP_WORDS.search(text) \
             and not helper_named and not relations_in(text) and not re.search(r"\bnicht\b|\bnot\b|\bno\b(?! problem| help)", text, re.IGNORECASE):

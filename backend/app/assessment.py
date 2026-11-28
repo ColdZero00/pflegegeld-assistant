@@ -254,7 +254,7 @@ def _answer(question_id: str, facts: Facts) -> Answer:
 
 
 _HELP_ABILITIES = ("partial", "dependent")
-_SCOPE_NOTE = {"de": "Genauer Umfang der Hilfe nach Rückfrage unklar – beim Termin klären.",
+_SCOPE_NOTE = {"de": "Genauer Umfang der Hilfe nach Rückfrage unklar – bei der Begutachtung klären.",
                "en": "Exact scope of help unclear after one follow-up – clarify at the visit."}
 
 

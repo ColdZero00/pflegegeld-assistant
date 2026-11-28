@@ -137,3 +137,32 @@ def test_past_abilities_are_never_taken_as_managing_now(text):
 def test_father_session_answers(text, expected):
     result = fast_path.rules(snapshot(subject=Subject(kind="other", relation="father")), text)
     assert (result.facts.ability if result else None) == expected
+
+
+FATHER = Subject(kind="other", relation="father")
+
+
+@pytest.mark.parametrize("text", [
+    "Allein lassen kann ich ihn nicht, es muss immer jemand da sein.",
+    "Allein bleiben geht nicht mehr, sie verirrt sich und vergisst den Herd.",
+    "He can't be left alone anymore.",
+])
+def test_cannot_be_left_alone_is_daily_supervision(text):
+    result = fast_path.rules(snapshot("supervision", subject=FATHER), text)
+    assert result.facts.ability == "dependent" and result.facts.supervision and result.facts.frequency == "daily"
+
+
+def test_someone_does_all_the_household_for_them():
+    result = fast_path.rules(snapshot("shopping", subject=FATHER), "Das muss alles jemand für ihn machen.")
+    assert result.facts.ability == "dependent" and result.facts.frequency == "weekly"
+    assert fast_path.rules(snapshot("shopping", subject=FATHER), "Alles für ihn, nur die Wäsche nicht.") is None
+
+
+def test_a_watch_reminding_is_still_independent_medication():
+    text = "Die Tabletten nimmt er selbst, seine Uhr erinnert ihn."
+    assert fast_path.rules(snapshot("medication", subject=FATHER), text).facts.ability == "independent"
+    assert fast_path.rules(snapshot("medication", subject=FATHER), "Ich erinnere ihn, die Uhr allein reicht nicht.") is None
+
+
+def test_das_weiss_ich_nicht_genau_is_unknown():
+    assert fast_path.rules(snapshot(), "Das weiß ich nicht genau.").action == "unknown"
