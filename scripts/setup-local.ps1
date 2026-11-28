@@ -101,6 +101,8 @@ if (-not $SkipOllama) {
 
 # ---------------------------------------------------------------- 4. Models
 Step 'Local models (Whisper, Piper voices, Privacy Filter)'
+# All models are public: never send a stored (possibly expired) Hugging Face login.
+$env:HF_HUB_DISABLE_IMPLICIT_TOKEN = '1'
 New-Item -ItemType Directory -Force -Path $models | Out-Null
 $whisper = Join-Path $models 'faster-whisper-base'
 if (-not (Test-Path -LiteralPath (Join-Path $whisper 'model.bin'))) { Run $venvPython scripts\setup_speech_model.py --directory $whisper }
