@@ -70,6 +70,7 @@ section.tint{background:var(--white);border-block:1px solid var(--line)}
 .problem-grid{display:grid;grid-template-columns:1.25fr 1fr;gap:48px;margin-top:56px;align-items:stretch}
 .stats{display:grid;gap:36px;align-content:center}
 .stat .n{font-size:clamp(56px,7vw,88px);font-weight:600;letter-spacing:-0.03em;line-height:1}
+.stat .n .q{display:block;font-size:max(20px,.3em);font-weight:500;letter-spacing:0;margin-bottom:6px}
 .stat .n.alert{color:var(--coral)}
 .stat .l{font-size:20px;font-weight:600;margin-top:8px}
 .stat .s{font-size:16px;color:var(--grey);margin-top:2px}
@@ -284,8 +285,8 @@ section.tint{background:var(--white);border-block:1px solid var(--line)}
       <div class="problem-grid">
         <div class="stats">
           <div class="stat reveal"><p class="n num">4 in 10</p><p class="l">cared for by family alone</p></div>
-          <div class="stat reveal"><p class="n num">~190,000</p><p class="l">applications per year</p></div>
-          <div class="stat reveal"><p class="n num alert">6,700+</p><p class="l">court cases in 2024 · ~5 months each</p><p class="s">Only the families with the energy to fight.</p></div>
+          <div class="stat reveal"><p class="n num"><span class="q">almost</span> 200,000</p><p class="l">applications per year</p></div>
+          <div class="stat reveal"><p class="n num alert"><span class="q">nearly</span> 7,000</p><p class="l">court cases in 2024 · ~5 months each</p><p class="s">Only the families with the energy to fight.</p></div>
         </div>
         <div class="night reveal" role="group" aria-labelledby="night-title">
           <h3 id="night-title">Before the visit</h3>
