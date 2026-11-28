@@ -8,13 +8,15 @@ A voice assistant that helps families **prepare for the Pflegegeld assessment vi
 
 ## How it works
 
-1. The assistant asks 10 simple questions (German or English). The user answers by voice or by typing.
-2. Each answer becomes a **card**: activity + the user's own sentence as source. Nothing counts until the user confirms it (voice: "Ja, stimmt" / correction / "streichen"; buttons as fallback).
-3. A **rule engine** (plain code, official reference values, **no AI math**) adds up the hours of confirmed cards and shows the estimate live.
-4. The LLM only phrases questions, extracts cards from speech and explains the numbers in plain language.
-5. The user downloads a preparation summary (PDF): checklist for the visit + care diary.
+1. The default interview covers **two sections with three representative questions each**, in German or English. The user explicitly agrees to begin.
+2. Structured answers distinguish independence, partial assistance, dependence and unknown information. Incomplete answers remain on the current question.
+3. The backend pauses after each section. The user reviews and corrects the observations, then presses **Confirm and continue**.
+4. After both sections are confirmed, the user can download a factual preparation PDF and delete the temporary session. This subset does not calculate a legal care level.
+5. Optional conversational clarification uses OpenAI only after the **local OpenAI Privacy Filter** has removed identifiers. Speech recognition and playback use on-device services only; unsupported browsers retain the typed path.
 
-Privacy: a filter removes phone numbers, insurance numbers and e-mails before text reaches the LLM. No data is stored. Demo uses fictional personas only.
+Privacy: sessions and filtered conversation replies live temporarily in backend RAM, with inactivity expiry and explicit deletion. No patient files, browser storage or transcript logs are created. External AI is blocked if local filtering is missing, fails, or cannot preserve a useful description. Demo uses fictional adults only. Filtered care descriptions remain sensitive; redaction is not a guarantee of anonymity.
+
+The original ten-question card/calculator demo is preserved at **`/?demo=legacy`**. Its deterministic rule engine and PDF remain available; its rule table is still unverified. Both legacy Anthropic call paths now require local privacy filtering too.
 
 ## Quick start (local)
 
@@ -34,11 +36,13 @@ npm install
 npm run dev                       # http://localhost:5173  (proxies /api to port 8000)
 ```
 
-**No API key needed:** without `ANTHROPIC_API_KEY` the backend runs in **mock mode** (keyword extraction, template explanation). That is enough to try the full flow. Click **Demo** to load the fictional case.
+**No API key needed** for the structured interview, section reviews and PDF. The legacy demo also supports mock extraction without a key.
 
-With a key: copy `.env.example` to `.env`, fill in `ANTHROPIC_API_KEY`, restart the backend.
+For optional conversational clarification, copy `.env.example` to `.env`, configure `OPENAI_API_KEY`, install and provision the local Privacy Filter, and restart the backend. See [interview implementation and privacy setup](docs/10-interview-implementation.md). Merely setting an API key does not enable unfiltered external processing. `ANTHROPIC_API_KEY` is used only by the legacy flow.
 
 **One-process mode (what we host):** `cd frontend && npm run build`, then start the backend. It serves the built frontend at http://localhost:8000.
+
+Windows shortcut after dependencies are installed: `.\scripts\run-local.ps1` builds and serves the complete app at `http://127.0.0.1:8000`. It also recognizes a portable Node installation in the ignored `.tools/` folder.
 
 Shortcut: `.\scripts\dev.ps1` (Windows) or `./scripts/dev.sh` starts both.
 
@@ -66,10 +70,13 @@ How we work (ownership, git rules): see `CONTRIBUTING.md`.
 
 `GET /health` · `GET /questions` · `POST /extract` · `POST /calculate` · `POST /explain` · `POST /voice-command` · `POST /report` (PDF) · `GET /demo/persona`
 
+The new session API lives under `/api/assessment`: `/config`, `/start`, and bearer-scoped `/{id}`, `/{id}/ready`, `/{id}/answer`, `/{id}/unknown`, `/{id}/turn`, `/{id}/confirm-section`, `/{id}/report`. Delete `/{id}` to finish and clear the session. See the implementation guide for contracts.
+
 ## Status
 
 - Rule table is a **draft** from the team MVP doc and is **not yet verified** against the Einstufungsverordnung (see `rules/SOURCES.md` and `docs/08-mvp-review-notes.md`).
-- Skeleton frontend: voice read-back, correction flow, polish and e-mail sending are still TODO.
+- Default frontend: section-based interview, review corrections, unknowns, PDF and deletion are implemented. Natural conversation requires a locally provisioned Privacy Filter and API key; local speech depends on browser/language-pack support.
+- Full legal questionnaire coverage and professional validation remain outside this technical slice. Email sending is not implemented.
 
 ## Team and ownership
 

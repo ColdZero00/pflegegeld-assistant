@@ -6,6 +6,7 @@ import uuid
 
 from .config import settings
 from .engine import load_questions, load_rules
+from .privacy_guard import sanitize_for_external, sanitize_payload
 from .schemas import Calculation, Card, CardStatus, Regularity
 
 _KEYWORDS = {
@@ -58,6 +59,8 @@ def _mock_extract(question: dict, answer: str) -> list[dict]:
 
 
 def _anthropic_extract(question: dict, answer: str, lang: str) -> list[dict]:
+    # This boundary also protects direct calls that bypass the HTTP API.
+    safe_answer = sanitize_for_external(answer)
     import anthropic  # imported lazily so mock mode needs no key
 
     allowed = _allowed_activities(question)
@@ -89,7 +92,7 @@ def _anthropic_extract(question: dict, answer: str, lang: str) -> list[dict]:
     msg = client.messages.create(
         model=settings.llm_model, max_tokens=500, system=system, tools=[tool],
         tool_choice={"type": "tool", "name": "propose_cards"},
-        messages=[{"role": "user", "content": f"Question asked: {question[lang if lang in question else 'en']}\nAnswer: {answer}"}],
+        messages=[{"role": "user", "content": f"Question asked: {question[lang if lang in question else 'en']}\nAnswer: {safe_answer}"}],
     )
     for block in msg.content:
         if block.type == "tool_use":
@@ -134,6 +137,12 @@ def _template_explain(calc: Calculation, lang: str) -> str:
 
 
 def _anthropic_explain(calc: Calculation, lang: str) -> str:
+    # Calculation labels, notes and disclaimers can contain client-supplied
+    # text. Filter every string before constructing any provider client.
+    safe_calculation = sanitize_payload(calc.model_dump(mode="json"))
+    # The legacy endpoint accepts a caller-supplied calculation. A numeric
+    # field could also contain an identifier, so check the serialized payload.
+    safe_payload = sanitize_for_external(json.dumps(safe_calculation, ensure_ascii=False))
     import anthropic
 
     system = (
@@ -145,7 +154,7 @@ def _anthropic_explain(calc: Calculation, lang: str) -> str:
     )
     client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
     msg = client.messages.create(model=settings.llm_model, max_tokens=500, system=system,
-                                 messages=[{"role": "user", "content": calc.model_dump_json()}])
+                                 messages=[{"role": "user", "content": safe_payload}])
     return "".join(b.text for b in msg.content if b.type == "text").strip()
 
 

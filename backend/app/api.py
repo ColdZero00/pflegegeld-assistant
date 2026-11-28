@@ -5,6 +5,7 @@ from fastapi.responses import Response
 
 from . import engine, llm, privacy, report, voice_commands
 from .config import settings
+from .privacy_guard import PrivacyBlocked
 from .schemas import (CalculateRequest, Calculation, ExplainRequest, ExplainResponse, ExtractRequest,
                       ExtractResponse, ReportRequest, VoiceCommand, VoiceCommandRequest)
 
@@ -27,6 +28,9 @@ def extract(req: ExtractRequest) -> ExtractResponse:
     redacted = privacy.redact(req.answer)             # BEFORE anything reaches the LLM
     try:
         cards = llm.extract_cards(req.question_id, redacted, req.lang)
+    except PrivacyBlocked as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail,
+                            headers={"Cache-Control": "no-store", "X-Privacy-Status": "blocked" if error.status_code == 422 else "unavailable"}) from None
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     return ExtractResponse(cards=cards, redacted_answer=redacted)
@@ -42,7 +46,11 @@ def calculate(req: CalculateRequest) -> Calculation:
 
 @router.post("/explain", response_model=ExplainResponse)
 def explain(req: ExplainRequest) -> ExplainResponse:
-    return ExplainResponse(text=llm.explain(req.calculation, req.lang))
+    try:
+        return ExplainResponse(text=llm.explain(req.calculation, req.lang))
+    except PrivacyBlocked as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail,
+                            headers={"Cache-Control": "no-store", "X-Privacy-Status": "blocked" if error.status_code == 422 else "unavailable"}) from None
 
 
 @router.post("/voice-command", response_model=VoiceCommand)

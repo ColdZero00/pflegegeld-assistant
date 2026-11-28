@@ -1,0 +1,3 @@
+# Optional local inference dependency, pinned to the official OpenAI repository.
+# Install during setup, never from a patient request handler.
+opf @ git+https://github.com/openai/privacy-filter.git@f7f00ca7fb869683eb732c010299d901457f19c3

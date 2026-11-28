@@ -1,0 +1,338 @@
+"""Ephemeral assessment state and progression, independent of the voice provider.
+
+Only explicit browser actions may start an interview or approve a section. Tools
+can propose facts, but every mutation passes the same phase/revision checks.
+"""
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from hashlib import sha256
+import hmac
+import json
+import math
+import secrets
+from threading import RLock
+import time
+from typing import Callable
+
+from pydantic import ValidationError
+
+from .assessment_models import (Answer, Facts, Language, Question, Section,
+                                SessionSnapshot, Source, StartResponse)
+from .config import settings
+from .privacy import redact
+
+
+def _question(identifier, de, en, prompt_de, prompt_en, guidance_de, guidance_en, tasks):
+    return Question(id=identifier, label={"de": de, "en": en},
+                    prompt={"de": prompt_de, "en": prompt_en},
+                    guidance={"de": guidance_de, "en": guidance_en}, subtasks=tasks)
+
+
+SECTIONS = [
+    Section(id="personal_care", title={"de": "Persönliche Pflege", "en": "Personal care"}, questions=[
+        _question("dressing", "An- und Auskleiden", "Dressing",
+                  "Wie selbstständig kann sich die Person an- und auskleiden?",
+                  "How independently can the person dress and undress?",
+                  "Fragen Sie nach Kleidungsauswahl, An- und Ausziehen, körperlicher Hilfe und nötigen Erinnerungen. Klären Sie Häufigkeit und Grund; die übliche Aufgabenteilung belegt keinen Hilfebedarf.",
+                  "Ask about choosing clothes, putting them on and taking them off, physical help and necessary reminders. Clarify frequency and why help is necessary; usual task sharing does not establish a care need.",
+                  ["select_clothes", "put_on_clothes", "remove_clothes"]),
+        _question("body_care", "Körperpflege", "Personal hygiene",
+                  "Was gelingt bei der Körperpflege allein, und welche Hilfe ist nötig?",
+                  "What personal hygiene can the person manage alone, and what help is necessary?",
+                  "Unterscheiden Sie Waschen, Zähne oder Prothesen und Duschen oder Baden. Fragen Sie nach Hilfsmitteln, Anleitung, Aufsicht, Häufigkeit und Grund. Niemand soll Fähigkeiten vorführen.",
+                  "Distinguish washing, teeth or dentures, and showering or bathing. Ask about aids, guidance, supervision, frequency and reason. Do not ask anyone to demonstrate abilities.",
+                  ["washing", "teeth_or_dentures", "shower_or_bath"]),
+        _question("medication", "Medikamente", "Medication",
+                  "Wie organisiert die Person ihre Medikamente und nimmt sie ein?",
+                  "How does the person organise and take medication?",
+                  "Klären Sie Organisation, Einnahme, notwendige Erinnerungen und Aufsicht. Keine Medikamentenänderung empfehlen. Falls keine Medikamente nötig sind, dies ausdrücklich als Grund dokumentieren.",
+                  "Clarify organisation, taking medication, necessary reminders and supervision. Do not recommend medication changes. If no medication is needed, explicitly document this as the reason.",
+                  ["organise_medication", "take_medication"]),
+    ]),
+    Section(id="everyday_support", title={"de": "Unterstützung im Alltag", "en": "Everyday support"}, questions=[
+        _question("meal_prep", "Mahlzeiten zubereiten", "Preparing meals",
+                  "Kann die Person eine einfache Mahlzeit selbst und sicher zubereiten?",
+                  "Can the person prepare a simple meal independently and safely?",
+                  "Klären Sie einzelne Arbeitsschritte und sicheren Umgang mit Küchengeräten. Unterscheiden Sie notwendige Hilfe von der üblichen Aufgabenverteilung. Teilhilfe nicht als vollständige Übernahme einstufen.",
+                  "Clarify individual preparation steps and safe use of kitchen equipment. Distinguish necessary help from usual task sharing. Do not describe partial help as complete dependence.",
+                  ["prepare_meal", "use_kitchen_safely"]),
+        _question("moving_inside", "Bewegung in der Wohnung", "Moving around the home",
+                  "Wie kommt die Person im Haus zurecht, auch beim Aufstehen und nachts?",
+                  "How does the person move around the home, including getting up and at night?",
+                  "Fragen Sie nach Aufstehen, Umsetzen, Gehen, Hilfsmitteln und nötiger Begleitung. Unbekannte Nachtbedürfnisse ausdrücklich als unbekannt erfassen. Keine Gehversuche verlangen.",
+                  "Ask about getting up, transfers, walking, aids and necessary assistance. Explicitly record unknown night needs as unknown. Do not ask the person to attempt walking.",
+                  ["get_up_or_transfer", "move_around_home"]),
+        _question("shopping", "Notwendige Besorgungen", "Obtaining necessities",
+                  "Kann die Person notwendige Lebensmittel und andere Dinge selbst besorgen?",
+                  "Can the person obtain necessary groceries and other essentials independently?",
+                  "Klären Sie Besorgen und Transport notwendiger Güter, Hilfsmittel, Häufigkeit und Grund der Hilfe. Einkaufen durch Angehörige allein beweist keine behinderungsbedingte Notwendigkeit.",
+                  "Clarify obtaining and carrying essentials, aids, frequency and the reason for help. A relative doing the shopping alone does not establish disability-related necessity.",
+                  ["obtain_necessities", "carry_purchases"]),
+    ]),
+]
+QUESTIONS = {question.id: question for section in SECTIONS for question in section.questions}
+
+
+class AssessmentError(Exception):
+    def __init__(self, status_code: int, detail: str):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+@dataclass
+class _Session:
+    id: str
+    token_hash: str
+    lang: Language
+    expires_at: float
+    revision: int = 0
+    phase: str = "awaiting_ready"
+    section_index: int = 0
+    question_index: int = 0
+    answers: dict[str, Answer] = field(default_factory=dict)
+    commands: OrderedDict[str, str] = field(default_factory=OrderedDict)
+
+
+def _validated_facts(value: Facts | dict) -> Facts:
+    try:
+        facts = value if isinstance(value, Facts) else Facts.model_validate(value)
+    except ValidationError:
+        raise AssessmentError(422, "Invalid structured facts") from None
+    data = facts.model_dump(exclude_unset=True)
+    for key, value in data.items():
+        if isinstance(value, str) and key not in {"ability", "frequency", "source"}:
+            data[key] = redact(value)
+    return Facts.model_validate(data)
+
+
+def _merge(previous: Facts | None, proposed: Facts) -> Facts:
+    data = previous.model_dump(exclude_unset=True) if previous else {}
+    update = proposed.model_dump(exclude_unset=True)
+    if isinstance(update.get("tasks"), dict):
+        update["tasks"] = {**(data.get("tasks") or {}), **update["tasks"]}
+    return Facts.model_validate({**data, **update})
+
+
+def missing_fields(question_id: str, facts: Facts) -> list[str]:
+    question = QUESTIONS[question_id]
+    invalid_tasks = set(facts.tasks or {}) - set(question.subtasks)
+    if invalid_tasks:
+        raise AssessmentError(422, "Unknown subtask identifier for this question")
+    if facts.ability == "unknown":
+        return [key for key in ("unknown_reason", "source") if not getattr(facts, key)]
+    required = ["ability", "physical_help", "guidance", "supervision", "frequency", "reason", "source", "source_quote"]
+    missing = [key for key in required if getattr(facts, key) is None or getattr(facts, key) == ""]
+    missing.extend(f"tasks.{key}" for key in question.subtasks if key not in (facts.tasks or {}))
+    if facts.ability == "independent":
+        if any(getattr(facts, key) is True for key in ("physical_help", "guidance", "supervision")):
+            raise AssessmentError(422, "Independent ability conflicts with necessary assistance; clarify the answer")
+        if facts.frequency not in (None, "not_applicable"):
+            raise AssessmentError(422, "Independent ability requires not_applicable frequency")
+        if any(value != "independent" for value in (facts.tasks or {}).values()):
+            raise AssessmentError(422, "Independent ability conflicts with reported subtask limitations")
+    elif facts.ability in {"partial", "dependent"}:
+        flags = [facts.physical_help, facts.guidance, facts.supervision]
+        if all(flag is False for flag in flags):
+            raise AssessmentError(422, "Assistance is reported but no type of assistance is identified")
+        if facts.frequency == "not_applicable":
+            raise AssessmentError(422, "Reported assistance requires a frequency or explicit unknown")
+    return missing
+
+
+def _answer(question_id: str, facts: Facts) -> Answer:
+    missing = missing_fields(question_id, facts)
+    status = "partial" if missing else "unknown" if facts.ability == "unknown" else "pending_review"
+    return Answer(question_id=question_id, facts=facts, status=status)
+
+
+class AssessmentStore:
+    def __init__(self, ttl_seconds: float = 1800, max_sessions: int = 128,
+                 clock: Callable[[], float] = time.monotonic):
+        if not math.isfinite(ttl_seconds) or ttl_seconds <= 0 or max_sessions < 1:
+            raise ValueError("Session lifetime and capacity must be positive")
+        self.ttl_seconds = ttl_seconds
+        self.max_sessions = max_sessions
+        self._clock = clock
+        self._lock = RLock()
+        self._sessions: dict[str, _Session] = {}
+
+    def cleanup(self) -> int:
+        with self._lock:
+            now = self._clock()
+            expired = [key for key, value in self._sessions.items() if value.expires_at <= now]
+            for key in expired:
+                del self._sessions[key]
+            return len(expired)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._sessions.clear()
+
+    def create(self, lang: Language = "de") -> StartResponse:
+        if lang not in {"de", "en"}:
+            raise AssessmentError(422, "Unsupported language")
+        with self._lock:
+            self.cleanup()
+            if len(self._sessions) >= self.max_sessions:
+                raise AssessmentError(503, "All temporary interview slots are in use; please try again later")
+            token = secrets.token_urlsafe(32)
+            session = _Session(id=secrets.token_urlsafe(18), token_hash=sha256(token.encode()).hexdigest(),
+                               lang=lang, expires_at=self._clock() + self.ttl_seconds)
+            self._sessions[session.id] = session
+            return StartResponse(access_token=token, session=self._snapshot(session))
+
+    def _access(self, session_id: str, token: str) -> _Session:
+        session = self._sessions.get(session_id)
+        if session is None or not isinstance(token, str) or not hmac.compare_digest(
+                session.token_hash, sha256(token.encode()).hexdigest()):
+            raise AssessmentError(404, "Session not found or no longer available")
+        if session.expires_at <= self._clock():
+            del self._sessions[session_id]
+            raise AssessmentError(410, "Session expired; start a new interview")
+        return session
+
+    def _snapshot(self, session: _Session) -> SessionSnapshot:
+        section = SECTIONS[session.section_index] if session.phase != "completed" else None
+        question = section.questions[session.question_index] if section and session.phase == "interview" else None
+        current_answer = session.answers.get(question.id) if question else None
+        missing = missing_fields(question.id, current_answer.facts if current_answer else Facts()) if question else []
+        return SessionSnapshot(id=session.id, lang=session.lang, revision=session.revision, phase=session.phase,
+                               section_id=section.id if section else None, question_id=question.id if question else None,
+                               sections=[value.model_copy(deep=True) for value in SECTIONS],
+                               answers={key: value.model_copy(deep=True) for key, value in session.answers.items()},
+                               missing_fields=missing,
+                               expires_in_seconds=max(0, math.ceil(session.expires_at - self._clock())))
+
+    def get(self, session_id: str, token: str) -> SessionSnapshot:
+        with self._lock:
+            return self._snapshot(self._access(session_id, token))
+
+    def touch(self, session_id: str, token: str, *, expected_revision: int | None = None) -> SessionSnapshot:
+        """Record successful user interaction without changing assessed facts.
+
+        Internal conversational handlers use this after a verified reply. Polling
+        and retries use get(), so they cannot keep an abandoned session alive.
+        """
+        with self._lock:
+            session = self._access(session_id, token)
+            if expected_revision is not None and session.revision != expected_revision:
+                raise AssessmentError(409, "The interview changed while the assistant was replying. Please review the current question.")
+            session.expires_at = self._clock() + self.ttl_seconds
+            return self._snapshot(session)
+
+    def delete(self, session_id: str, token: str) -> None:
+        with self._lock:
+            self._access(session_id, token)
+            del self._sessions[session_id]
+
+    def _mutate(self, session_id, token, revision, command_id, operation, payload, action):
+        if type(revision) is not int or revision < 0 or not isinstance(command_id, str) or not 1 <= len(command_id.strip()) <= 100:
+            raise AssessmentError(422, "A valid revision and command identifier are required")
+        fingerprint = sha256(json.dumps({"operation": operation, "revision": revision, "payload": payload},
+                                        sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        with self._lock:
+            session = self._access(session_id, token)
+            if command_id in session.commands:
+                if session.commands[command_id] != fingerprint:
+                    raise AssessmentError(409, "Command identifier has already been used with different data")
+                return self._snapshot(session)
+            if revision != session.revision:
+                raise AssessmentError(409, "Stale session revision; refresh the session before retrying")
+            action(session)
+            session.revision += 1
+            session.expires_at = self._clock() + self.ttl_seconds
+            session.commands[command_id] = fingerprint
+            if len(session.commands) > 256:
+                session.commands.popitem(last=False)
+            return self._snapshot(session)
+
+    def ready(self, session_id: str, token: str, revision: int, command_id: str) -> SessionSnapshot:
+        def action(session):
+            if session.phase != "awaiting_ready":
+                raise AssessmentError(409, "The interview has already started")
+            session.phase = "interview"
+        return self._mutate(session_id, token, revision, command_id, "ready", {}, action)
+
+    def _check_question(self, session: _Session, question_id: str):
+        if session.phase != "interview":
+            raise AssessmentError(409, "Answers are only accepted during the interview; use the section review controls")
+        current = SECTIONS[session.section_index].questions[session.question_index]
+        if current.id != question_id:
+            raise AssessmentError(409, "This is not the active question")
+
+    def _advance(self, session: _Session, answer: Answer):
+        session.answers[answer.question_id] = answer
+        if answer.status == "partial":
+            return
+        section = SECTIONS[session.section_index]
+        if session.question_index == len(section.questions) - 1:
+            session.phase = "section_review"
+        else:
+            session.question_index += 1
+
+    def answer(self, session_id: str, token: str, revision: int, command_id: str,
+               question_id: str, facts: Facts | dict, *, force_partial: bool = False) -> SessionSnapshot:
+        proposed = _validated_facts(facts)
+        def action(session):
+            self._check_question(session, question_id)
+            previous = session.answers.get(question_id)
+            combined = _merge(previous.facts if previous else None, proposed)
+            answer = _answer(question_id, combined)
+            if force_partial:
+                answer.status = "partial"
+            self._advance(session, answer)
+        return self._mutate(session_id, token, revision, command_id, "answer",
+                            {"question_id": question_id, "facts": proposed.model_dump(exclude_unset=True),
+                             "force_partial": force_partial}, action)
+
+    def unknown(self, session_id: str, token: str, revision: int, command_id: str,
+                question_id: str, reason: str, source: Source) -> SessionSnapshot:
+        facts = _validated_facts({"ability": "unknown", "unknown_reason": reason, "source": source})
+        if not facts.unknown_reason or facts.source is None:
+            raise AssessmentError(422, "An unknown answer requires a reason and source")
+        def action(session):
+            self._check_question(session, question_id)
+            previous = session.answers.get(question_id)
+            combined = _merge(previous.facts if previous else None, facts)
+            self._advance(session, _answer(question_id, combined))
+        return self._mutate(session_id, token, revision, command_id, "unknown",
+                            {"question_id": question_id, "facts": facts.model_dump(exclude_unset=True)}, action)
+
+    def confirm_section(self, session_id: str, token: str, revision: int, command_id: str,
+                        section_id: str, corrections: dict[str, Facts] | None = None) -> SessionSnapshot:
+        proposals = {key: _validated_facts(value) for key, value in (corrections or {}).items()}
+        def action(session):
+            if session.phase != "section_review" or SECTIONS[session.section_index].id != section_id:
+                raise AssessmentError(409, "This section is not awaiting review")
+            section = SECTIONS[session.section_index]
+            allowed = {question.id for question in section.questions}
+            if set(proposals) - allowed:
+                raise AssessmentError(422, "Corrections must belong to the section under review")
+            reviewed = {}
+            for question in section.questions:
+                previous = session.answers.get(question.id)
+                if previous is None:
+                    raise AssessmentError(409, "Every question must be addressed before section confirmation")
+                facts = _merge(previous.facts, proposals.get(question.id, Facts()))
+                answer = _answer(question.id, facts)
+                if answer.status == "partial":
+                    raise AssessmentError(422, "Review corrections are incomplete; include all required facts or an explicit unknown")
+                answer.confirmed = True
+                if answer.status != "unknown":
+                    answer.status = "confirmed"
+                reviewed[question.id] = answer
+            session.answers.update(reviewed)
+            if session.section_index == len(SECTIONS) - 1:
+                session.phase = "completed"
+            else:
+                session.section_index += 1
+                session.question_index = 0
+                session.phase = "interview"
+        return self._mutate(session_id, token, revision, command_id, "confirm-section",
+                            {"section_id": section_id, "corrections": {
+                                key: value.model_dump(exclude_unset=True) for key, value in proposals.items()}}, action)
+
+
+store = AssessmentStore(ttl_seconds=settings.assessment_ttl_seconds,
+                        max_sessions=settings.assessment_max_sessions)

@@ -1,5 +1,7 @@
 # Backend (FastAPI)
 
+The section-based interview uses the additive `assessment*.py` modules for validated RAM sessions and reviewed-facts PDF. `conversation.py` proposes facts through OpenAI after local filtering; `privacy_guard.py` enforces that boundary for both OpenAI and the legacy Anthropic paths. The structured interview runs without model assets or an API key. See [the implementation guide](../docs/10-interview-implementation.md) for setup, lifecycle and routes. Run a single worker for in-memory sessions.
+
 Owner: _TBD_ · Python 3.11+
 
 ```bash

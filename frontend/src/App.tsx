@@ -14,7 +14,7 @@ export default function App() {
   const [answer, setAnswer] = useState("");
   const [text, setText] = useState("");
   const [persona, setPersona] = useState<string | undefined>();
-  const { supported, listening, listen, speak } = useSpeech(lang);
+  const { supported, listening, listen, speak, error: speechError } = useSpeech(lang);
 
   useEffect(() => { getQuestions().then(setQuestions); }, []);
   useEffect(() => { calculate(cards, lang).then(setCalc); setText(""); }, [cards, lang]);
@@ -54,6 +54,7 @@ export default function App() {
         <button onClick={loadDemo}>Demo</button>
       </header>
       <p className="banner">{calc?.disclaimer}</p>
+      {speechError && <p role="alert">{speechError}</p>}
 
       <section className="counter">
         <strong>{calc?.total_hours ?? 0} h</strong>

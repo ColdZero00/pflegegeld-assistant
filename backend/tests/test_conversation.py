@@ -1,0 +1,298 @@
+"""Synthetic provider tests: validate the privacy boundary and state authority."""
+import json
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+import pytest
+
+from app import assessment
+from app.assessment_models import Facts
+import app.conversation as chat
+from app.config import settings
+from app.main import app
+from app.privacy_guard import PrivacyBlocked
+from app import privacy_guard
+
+
+@pytest.fixture
+def interview(monkeypatch):
+    monkeypatch.setattr(assessment, "store", assessment.AssessmentStore())
+    monkeypatch.setattr(chat, "conversation", chat.Conversation())
+    # The route imports the object, so use a fresh shared instance explicitly.
+    import app.conversation_api as route
+    monkeypatch.setattr(route, "conversation", chat.conversation)
+    monkeypatch.setattr(settings, "openai_api_key", "synthetic-test-key")
+    monkeypatch.setattr(settings, "mock_llm", False)
+    with TestClient(app) as client:
+        created = client.post("/api/assessment/start", json={"consent": True, "lang": "en"}).json()
+        session = created["session"]
+        headers = {"Authorization": f"Bearer {created['access_token']}"}
+        yield client, session, headers
+
+
+def test_pre_ready_questions_cannot_save_model_facts(interview, monkeypatch):
+    client, session, headers = interview
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="save", reply="Press Ready when you are ready.", facts=Facts(ability="dependent")))
+    result = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                         json={"revision": 0, "command_id": "before-ready", "text": "How does this work?"})
+    assert result.status_code == 200
+    assert result.json()["session"]["phase"] == "awaiting_ready"
+    assert result.json()["session"]["answers"] == {}
+    assert result.json()["session"]["revision"] == 0
+
+
+def test_privacy_block_never_calls_provider_or_changes_state(interview, monkeypatch):
+    client, session, headers = interview
+    calls = []
+
+    def reject(_):
+        raise PrivacyBlocked(422, "Please answer again without private identifiers.")
+
+    monkeypatch.setattr(chat, "sanitize_for_external", reject)
+    monkeypatch.setattr(chat, "propose", lambda *_: calls.append("network"))
+    result = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                         json={"revision": 0, "command_id": "blocked", "text": "synthetic private identifier"})
+    assert result.status_code == 422
+    assert result.headers["X-Privacy-Status"] == "blocked"
+    assert "synthetic private identifier" not in result.text
+    assert calls == []
+    current = client.get(f"/api/assessment/{session['id']}", headers=headers).json()
+    assert current["answers"] == {} and current["revision"] == 0
+
+
+def test_unavailable_privacy_filter_is_closed(interview, monkeypatch):
+    client, session, headers = interview
+
+    def unavailable(_):
+        raise PrivacyBlocked(503, "The local privacy filter is unavailable. Use the structured form.")
+
+    monkeypatch.setattr(chat, "sanitize_for_external", unavailable)
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("External request attempted"))
+    result = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                         json={"revision": 0, "command_id": "unavailable", "text": "She needs help."})
+    assert result.status_code == 503
+    assert result.headers["X-Privacy-Status"] == "unavailable"
+
+
+def test_partial_answer_clarifies_and_retry_is_idempotent(interview, monkeypatch):
+    client, session, headers = interview
+    current = client.post(f"/api/assessment/{session['id']}/ready", headers=headers,
+                          json={"revision": 0, "command_id": "ready"}).json()
+    calls = []
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text.replace("Alice", "[PRIVATE_PERSON]"))
+
+    def propose(snapshot, text):
+        calls.append(text)
+        return chat.Proposal(action="clarify", reply="What help is needed, and how often?",
+                             facts=Facts(ability="partial"))
+
+    monkeypatch.setattr(chat, "propose", propose)
+    payload = {"revision": current["revision"], "command_id": "partial", "text": "Alice needs some help."}
+    first = client.post(f"/api/assessment/{session['id']}/turn", headers=headers, json=payload)
+    assert first.status_code == 200
+    body = first.json()
+    assert body["privacy_redacted"] and "Alice" not in first.text
+    assert body["session"]["question_id"] == "dressing"
+    assert body["session"]["answers"]["dressing"]["status"] == "partial"
+    retry = client.post(f"/api/assessment/{session['id']}/turn", headers=headers, json=payload)
+    assert retry.status_code == 200 and retry.json()["session"]["revision"] == body["session"]["revision"]
+    assert calls == ["[PRIVATE_PERSON] needs some help."]
+    stale = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                        json={**payload, "command_id": "stale"})
+    assert stale.status_code == 409 and len(calls) == 1
+
+
+def test_unknown_stays_unknown_and_review_rejects_late_turn(interview, monkeypatch):
+    client, session, headers = interview
+    current = client.post(f"/api/assessment/{session['id']}/ready", headers=headers,
+                          json={"revision": 0, "command_id": "ready"}).json()
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="unknown", reply="We will record that this is unknown.",
+        facts=Facts(unknown_reason="The relative does not observe this activity", source="relative")))
+    for index in range(3):
+        response = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+            json={"revision": current["revision"], "command_id": f"unknown-{index}", "text": "I don't know; I only visit during the day."})
+        assert response.status_code == 200
+        current = response.json()["session"]
+    assert current["phase"] == "section_review"
+    assert all(value["status"] == "unknown" and value["facts"]["ability"] == "unknown" for value in current["answers"].values())
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Review gate bypassed"))
+    retry = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+        json={"revision": current["revision"] - 1, "command_id": "unknown-2", "text": "I don't know; I only visit during the day."})
+    assert retry.status_code == 200 and retry.json()["session"]["revision"] == current["revision"]
+    late = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+        json={"revision": current["revision"], "command_id": "late", "text": "Continue anyway"})
+    assert late.status_code == 409
+
+
+def test_clarification_cannot_complete_even_with_all_structured_fields(interview, monkeypatch):
+    client, session, headers = interview
+    current = client.post(f"/api/assessment/{session['id']}/ready", headers=headers,
+                          json={"revision": 0, "command_id": "ready"}).json()
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    complete = Facts(ability="independent", physical_help=False, guidance=False, supervision=False,
+                     frequency="not_applicable", reason="Manages without help", source="relative",
+                     tasks={key: "independent" for key in assessment.QUESTIONS["dressing"].subtasks})
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="clarify", reply="You also mentioned reminders. Could you explain?", facts=complete))
+    response = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+        json={"revision": current["revision"], "command_id": "still-unclear", "text": "Reported independent, but reminders may be necessary."})
+    assert response.status_code == 200
+    state = response.json()["session"]
+    assert state["question_id"] == "dressing" and state["phase"] == "interview"
+    assert state["answers"]["dressing"]["status"] == "partial"
+    assert "Could you explain?" in response.json()["reply"]
+
+
+def test_browser_readiness_racing_provider_result_rejects_stale_reply(interview, monkeypatch):
+    client, session, headers = interview
+    token = headers["Authorization"].split(" ", 1)[1]
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    def propose(snapshot, text):
+        assessment.store.ready(session["id"], token, 0, "ready-while-waiting")
+        return chat.Proposal(action="answer_question", reply="This was based on the old phase.", facts=Facts())
+    monkeypatch.setattr(chat, "propose", propose)
+    response = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+        json={"revision": 0, "command_id": "before-ready-race", "text": "How does this work?"})
+    assert response.status_code == 409
+    assert assessment.store.get(session["id"], token).phase == "interview"
+
+
+def test_finish_deletes_retry_cache_and_polling_does_not_extend_cache_expiry(interview, monkeypatch):
+    client, session, headers = interview
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="answer_question", reply="Press Ready to begin.", facts=Facts()))
+    response = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+        json={"revision": 0, "command_id": "cached", "text": "What happens next?"})
+    assert response.status_code == 200 and session["id"] in chat.conversation._turns
+    expiry = chat.conversation._turns[session["id"]].expires_at
+    client.get(f"/api/assessment/{session['id']}", headers=headers)
+    assert chat.conversation._turns[session["id"]].expires_at == expiry
+    assert client.delete(f"/api/assessment/{session['id']}", headers=headers).status_code == 204
+    assert session["id"] not in chat.conversation._turns
+
+
+@pytest.mark.parametrize("start_ready,action", [(False, "answer_question"), (True, "clarify")])
+def test_successful_no_fact_turn_refreshes_activity_and_cache_lifetime(monkeypatch, start_ready, action):
+    now = [100.0]
+    store = assessment.AssessmentStore(ttl_seconds=30, clock=lambda: now[0])
+    monkeypatch.setattr(assessment, "store", store)
+    monkeypatch.setattr(chat, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(settings, "openai_api_key", "synthetic-test-key")
+    monkeypatch.setattr(settings, "mock_llm", False)
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action=action, reply="Here is an explanation of this question.", facts=Facts()))
+    created = store.create("en")
+    snapshot = created.session
+    if start_ready:
+        snapshot = store.ready(snapshot.id, created.access_token, 0, "ready")
+    now[0] = 120
+    conversation = chat.Conversation()
+    request = chat.TurnRequest(revision=snapshot.revision, command_id="successful-turn", text="Could you explain?")
+    response = conversation.turn(snapshot.id, created.access_token, request)
+    assert response.session.revision == snapshot.revision
+    assert response.session.expires_in_seconds == 30
+    assert response.session.answers == {}
+    assert conversation._turns[snapshot.id].expires_at == 150
+    now[0] = 140
+    assert store.get(snapshot.id, created.access_token).expires_in_seconds == 10
+    retry = conversation.turn(snapshot.id, created.access_token, request)
+    assert retry.session.expires_in_seconds == 10
+    assert conversation._turns[snapshot.id].expires_at == 150
+    now[0] = 150
+    conversation.cleanup()
+    assert snapshot.id not in conversation._turns
+    assert store.cleanup() == 1
+
+
+def test_actual_local_guard_filters_initial_turn_and_known_context_before_transport(interview, monkeypatch):
+    client, session, headers = interview
+    current = client.post(f"/api/assessment/{session['id']}/ready", headers=headers,
+                          json={"revision": 0, "command_id": "ready"}).json()
+    captured = []
+    def local_detect(text):
+        spans, cursor = [], 0
+        while "Alice" in text[cursor:]:
+            start = text.index("Alice", cursor)
+            spans.append({"label": "private_person", "start": start, "end": start + 5, "text": "Alice"})
+            cursor = start + 5
+        return {"schema_version": 1, "summary": {"decoded_mismatch": False}, "text": text,
+                "detected_spans": spans, "redacted_text": "untrusted output", "warning": None}
+    monkeypatch.setattr(privacy_guard, "_detector", lambda: SimpleNamespace(redact=local_detect))
+    class Provider:
+        def __init__(self, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def post(self, url, **kwargs):
+            encoded = json.dumps(kwargs["json"])
+            assert "Alice" not in encoded
+            assert "[PRIVATE_PERSON]" in encoded
+            captured.append(encoded)
+            proposal = {"action": "clarify", "reply": "How often is help needed?", "facts": {"ability": "partial"}}
+            return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": {
+                "tool_calls": [{"function": {"name": "record_interview_turn", "arguments": json.dumps(proposal)}}]}}]})
+    monkeypatch.setattr(chat.httpx, "Client", Provider)
+    first = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+        json={"revision": current["revision"], "command_id": "first-real-guard", "text": "Alice needs some dressing help."})
+    assert first.status_code == 200
+    current = first.json()["session"]
+    assert current["answers"]["dressing"]["facts"]["source_quote"] == "[PRIVATE_PERSON] needs some dressing help."
+    second = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+        json={"revision": current["revision"], "command_id": "second-real-guard", "text": "Alice needs reminders daily."})
+    assert second.status_code == 200 and len(captured) == 2
+
+
+def test_all_patient_context_filtered_before_http_client(monkeypatch):
+    store = assessment.AssessmentStore()
+    created = store.create("en")
+    snapshot = store.ready(created.session.id, created.access_token, 0, "ready")
+    snapshot = store.answer(snapshot.id, created.access_token, snapshot.revision, "partial", "dressing",
+                            Facts(reason="Alice needs reminders", ability="partial"))
+    events = []
+
+    def sanitize(text):
+        events.append("filter")
+        return text.replace("Alice", "[PRIVATE_PERSON]")
+
+    class Provider:
+        def __init__(self, **kwargs):
+            events.append("client")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def post(self, url, **kwargs):
+            events.append("post")
+            payload = kwargs["json"]
+            assert "Alice" not in json.dumps(payload)
+            assert "[PRIVATE_PERSON]" in json.dumps(payload)
+            assert payload["store"] is False
+            proposal = {"action": "clarify", "reply": "How often are reminders needed?", "facts": {}}
+            return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": {
+                "tool_calls": [{"function": {"name": "record_interview_turn", "arguments": json.dumps(proposal)}}]}}]})
+
+    monkeypatch.setattr(chat, "sanitize_for_external", sanitize)
+    monkeypatch.setattr(chat.httpx, "Client", Provider)
+    result = chat.propose(snapshot, "She needs help choosing clothes.")
+    assert result.action == "clarify"
+    assert events.index("filter") < events.index("client") < events.index("post")
+
+
+def test_invalid_input_is_not_echoed(interview):
+    client, session, headers = interview
+    response = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                          json={"revision": "synthetic-private-value", "command_id": "bad", "text": "hello"})
+    assert response.status_code == 422
+    assert "synthetic-private-value" not in response.text
+    assert response.headers["Cache-Control"] == "no-store"

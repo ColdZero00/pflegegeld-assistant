@@ -1,0 +1,90 @@
+"""Bearer-scoped browser commands for the authoritative interview lifecycle."""
+from typing import Annotated, Callable
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from . import assessment
+from .assessment_models import (AnswerRequest, AssessmentConfig, Command, ConfirmSectionRequest,
+                                SessionSnapshot, StartRequest, StartResponse, UnknownRequest)
+from .assessment_report import build_assessment_pdf
+from .config import settings
+from .privacy_guard import filter_configured
+
+router = APIRouter(prefix="/api/assessment", tags=["assessment"])
+bearer = HTTPBearer(auto_error=False)
+NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
+
+
+def _token(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> str:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(401, "A session bearer token is required", headers={**NO_STORE, "WWW-Authenticate": "Bearer"})
+    return credentials.credentials
+
+
+Token = Annotated[str, Depends(_token)]
+
+
+def _call(response: Response, action: Callable):
+    response.headers.update(NO_STORE)
+    try:
+        return action()
+    except assessment.AssessmentError as error:
+        raise HTTPException(error.status_code, error.detail, headers=NO_STORE) from None
+
+
+@router.get("/config", response_model=AssessmentConfig)
+def configuration(response: Response):
+    response.headers.update(NO_STORE)
+    configured = filter_configured()
+    return AssessmentConfig(sections=assessment.SECTIONS,
+                            realtime_available=False, privacy_filter_configured=configured,
+                            assistant_available=bool(settings.openai_api_key) and not settings.mock_llm and configured)
+
+
+@router.post("/start", response_model=StartResponse, status_code=201)
+def start(req: StartRequest, response: Response):
+    return _call(response, lambda: assessment.store.create(req.lang))
+
+
+@router.get("/{session_id}", response_model=SessionSnapshot)
+def snapshot(session_id: str, token: Token, response: Response):
+    return _call(response, lambda: assessment.store.get(session_id, token))
+
+
+@router.post("/{session_id}/ready", response_model=SessionSnapshot)
+def ready(session_id: str, req: Command, token: Token, response: Response):
+    return _call(response, lambda: assessment.store.ready(session_id, token, req.revision, req.command_id))
+
+
+@router.post("/{session_id}/answer", response_model=SessionSnapshot)
+def answer(session_id: str, req: AnswerRequest, token: Token, response: Response):
+    return _call(response, lambda: assessment.store.answer(
+        session_id, token, req.revision, req.command_id, req.question_id, req.facts))
+
+
+@router.post("/{session_id}/unknown", response_model=SessionSnapshot)
+def unknown(session_id: str, req: UnknownRequest, token: Token, response: Response):
+    return _call(response, lambda: assessment.store.unknown(
+        session_id, token, req.revision, req.command_id, req.question_id, req.reason, req.source))
+
+
+@router.post("/{session_id}/confirm-section", response_model=SessionSnapshot)
+def confirm_section(session_id: str, req: ConfirmSectionRequest, token: Token, response: Response):
+    return _call(response, lambda: assessment.store.confirm_section(
+        session_id, token, req.revision, req.command_id, req.section_id, req.corrections))
+
+
+@router.get("/{session_id}/report")
+def report(session_id: str, token: Token, response: Response):
+    pdf = _call(response, lambda: build_assessment_pdf(assessment.store.get(session_id, token)))
+    return Response(content=pdf, media_type="application/pdf", headers={
+        **NO_STORE, "Content-Disposition": 'attachment; filename="pflegebedarfsbericht.pdf"'})
+
+
+@router.delete("/{session_id}", status_code=204)
+def finish(session_id: str, token: Token, response: Response):
+    _call(response, lambda: assessment.store.delete(session_id, token))
+    from .conversation import conversation
+    conversation.delete(session_id)
+    return Response(status_code=204, headers=NO_STORE)

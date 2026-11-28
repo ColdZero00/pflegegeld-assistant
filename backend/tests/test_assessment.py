@@ -1,0 +1,281 @@
+"""Synthetic lifecycle/security tests; no audio, external API or patient data."""
+import base64
+from concurrent.futures import ThreadPoolExecutor
+import re
+import zlib
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app import assessment
+from app.assessment import AssessmentError, AssessmentStore, QUESTIONS
+from app.assessment_api import router
+from app.assessment_models import Facts
+from app.assessment_report import build_assessment_pdf
+
+
+def independent(question_id, **updates):
+    return {"ability": "independent", "physical_help": False, "guidance": False,
+            "supervision": False, "frequency": "not_applicable", "reason": "Manages without help",
+            "source": "relative", "source_quote": "Fictional observation: manages independently.",
+            "tasks": {key: "independent" for key in QUESTIONS[question_id].subtasks}, **updates}
+
+
+def begin(store):
+    started = store.create("en")
+    return started.access_token, store.ready(started.session.id, started.access_token, 0, "ready")
+
+
+def answer(store, token, snapshot, facts=None):
+    return store.answer(snapshot.id, token, snapshot.revision, f"answer-{snapshot.revision}",
+                        snapshot.question_id, facts or independent(snapshot.question_id))
+
+
+def complete_section(store, token, snapshot):
+    while snapshot.phase == "interview":
+        snapshot = answer(store, token, snapshot)
+    return snapshot
+
+
+def complete(store, token, snapshot):
+    while snapshot.phase != "completed":
+        snapshot = complete_section(store, token, snapshot)
+        snapshot = store.confirm_section(snapshot.id, token, snapshot.revision,
+                                         f"confirm-{snapshot.revision}", snapshot.section_id)
+    return snapshot
+
+
+def test_backend_readiness_partial_merge_and_unknown_do_not_infer_independence():
+    store = AssessmentStore()
+    started = store.create("en")
+    assert started.session.phase == "awaiting_ready" and started.session.question_id is None
+    with pytest.raises(AssessmentError, match="only accepted"):
+        store.answer(started.session.id, started.access_token, 0, "too-soon", "dressing", {})
+    snapshot = store.ready(started.session.id, started.access_token, 0, "ready")
+    snapshot = answer(store, started.access_token, snapshot, {"ability": "partial", "guidance": True,
+                                                            "tasks": {"select_clothes": "partial"}})
+    assert snapshot.question_id == "dressing"
+    assert snapshot.answers["dressing"].status == "partial"
+    assert "frequency" in snapshot.missing_fields and "tasks.put_on_clothes" in snapshot.missing_fields
+    snapshot = answer(store, started.access_token, snapshot, {
+        "physical_help": False, "supervision": False, "frequency": "daily",
+        "reason": "Reported memory limitation", "source": "relative", "source_quote": "Necessary reminders every day.",
+        "tasks": {"put_on_clothes": "independent", "remove_clothes": "independent"}})
+    assert snapshot.question_id == "body_care"
+    assert snapshot.answers["dressing"].facts.guidance is True
+    assert snapshot.answers["dressing"].facts.tasks["select_clothes"] == "partial"
+    snapshot = store.unknown(snapshot.id, started.access_token, snapshot.revision, "unknown-body",
+                             "body_care", "Does not observe washing", "relative")
+    assert snapshot.answers["body_care"].status == "unknown"
+    assert snapshot.answers["body_care"].facts.physical_help is None
+    assert snapshot.question_id == "medication"
+
+
+def test_authoritative_review_gate_corrections_and_exactly_once_next():
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    with pytest.raises(AssessmentError, match="not awaiting review"):
+        store.confirm_section(snapshot.id, token, snapshot.revision, "skip-review", "personal_care")
+    snapshot = complete_section(store, token, snapshot)
+    assert snapshot.phase == "section_review" and snapshot.question_id is None
+    with pytest.raises(AssessmentError, match="only accepted"):
+        store.answer(snapshot.id, token, snapshot.revision, "late-model", "meal_prep", independent("meal_prep"))
+    revision = snapshot.revision
+    snapshot = store.confirm_section(snapshot.id, token, revision, "user-next", "personal_care", {
+        "dressing": Facts(notes="Corrected at review")})
+    assert snapshot.phase == "interview" and snapshot.question_id == "meal_prep"
+    assert all(snapshot.answers[key].confirmed for key in ("dressing", "body_care", "medication"))
+    assert snapshot.answers["dressing"].facts.notes == "Corrected at review"
+    retry = store.confirm_section(snapshot.id, token, revision, "user-next", "personal_care", {
+        "dressing": Facts(notes="Corrected at review")})
+    assert retry.revision == snapshot.revision and retry.section_id == "everyday_support"
+    with pytest.raises(AssessmentError, match="different data"):
+        store.confirm_section(snapshot.id, token, revision, "user-next", "personal_care")
+    with pytest.raises(AssessmentError, match="Stale"):
+        store.answer(snapshot.id, token, revision, "late-answer", "meal_prep", independent("meal_prep"))
+
+
+def test_review_validation_is_atomic_and_explicit_unknown_remains_unknown():
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    snapshot = store.unknown(snapshot.id, token, snapshot.revision, "unknown", "dressing",
+                             "No direct observation", "relative")
+    snapshot = complete_section(store, token, snapshot)
+    with pytest.raises(AssessmentError, match="incomplete"):
+        store.confirm_section(snapshot.id, token, snapshot.revision, "bad-review", "personal_care", {
+            "body_care": Facts(notes="must not persist"), "medication": Facts(reason=None)})
+    unchanged = store.get(snapshot.id, token)
+    assert unchanged.revision == snapshot.revision
+    assert unchanged.answers["body_care"].facts.notes is None
+    confirmed = store.confirm_section(snapshot.id, token, snapshot.revision, "review", "personal_care")
+    assert confirmed.answers["dressing"].status == "unknown"
+    assert confirmed.answers["dressing"].confirmed is True
+
+
+def test_concurrent_retries_apply_one_mutation():
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        requests = [pool.submit(store.answer, snapshot.id, token, snapshot.revision, "same-answer",
+                                "dressing", independent("dressing")) for _ in range(12)]
+        results = [request.result() for request in requests]
+    assert {result.revision for result in results} == {snapshot.revision + 1}
+    assert {result.question_id for result in results} == {"body_care"}
+
+
+def test_invalid_subtasks_contradictions_and_question_skips_are_rejected():
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    with pytest.raises(AssessmentError, match="active question"):
+        store.answer(snapshot.id, token, snapshot.revision, "skip", "shopping", independent("shopping"))
+    with pytest.raises(AssessmentError, match="subtask"):
+        answer(store, token, snapshot, independent("dressing", tasks={"invented": "independent"}))
+    with pytest.raises(AssessmentError, match="conflicts"):
+        answer(store, token, snapshot, independent("dressing", guidance=True))
+    with pytest.raises(AssessmentError, match="Invalid structured"):
+        answer(store, token, snapshot, {"ability": "independent", "hours": 20})
+    assert store.get(snapshot.id, token).revision == snapshot.revision
+
+
+def test_complete_fact_fields_without_reported_statement_still_need_clarification():
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    facts = independent("dressing")
+    del facts["source_quote"]
+    snapshot = answer(store, token, snapshot, facts)
+    assert snapshot.question_id == "dressing"
+    assert snapshot.answers["dressing"].status == "partial"
+    assert snapshot.missing_fields == ["source_quote"]
+
+
+def test_sessions_are_isolated_snapshots_are_detached_and_delete_revokes_access():
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    other = store.create("de")
+    with pytest.raises(AssessmentError) as wrong:
+        store.get(snapshot.id, other.access_token)
+    assert wrong.value.status_code == 404
+    snapshot = answer(store, token, snapshot)
+    snapshot.answers["dressing"].facts.notes = "External mutation"
+    snapshot.sections[0].title.en = "External title"
+    canonical = store.get(snapshot.id, token)
+    assert canonical.answers["dressing"].facts.notes is None
+    assert canonical.sections[0].title.en == "Personal care"
+    assert store.get(other.session.id, other.access_token).answers == {}
+    store.delete(snapshot.id, token)
+    with pytest.raises(AssessmentError):
+        store.get(snapshot.id, token)
+    assert store.get(other.session.id, other.access_token).phase == "awaiting_ready"
+
+
+def test_expiry_capacity_and_successful_activity_lifetime():
+    now = [100.0]
+    store = AssessmentStore(ttl_seconds=30, max_sessions=1, clock=lambda: now[0])
+    started = store.create()
+    with pytest.raises(AssessmentError) as busy:
+        store.create()
+    assert busy.value.status_code == 503
+    now[0] = 120
+    snapshot = store.ready(started.session.id, started.access_token, 0, "ready")
+    assert snapshot.expires_in_seconds == 30
+    now[0] = 149
+    assert store.get(snapshot.id, started.access_token).expires_in_seconds == 1
+    now[0] = 150
+    with pytest.raises(AssessmentError) as expired:
+        store.get(snapshot.id, started.access_token)
+    assert expired.value.status_code == 410
+    new = store.create()
+    now[0] = 181
+    assert store.cleanup() == 1
+    with pytest.raises(AssessmentError):
+        store.get(new.session.id, new.access_token)
+
+
+def test_internal_successful_activity_refreshes_ttl_without_changing_revision():
+    now = [100.0]
+    store = AssessmentStore(ttl_seconds=30, clock=lambda: now[0])
+    created = store.create()
+    now[0] = 120
+    assert store.get(created.session.id, created.access_token).expires_in_seconds == 10
+    refreshed = store.touch(created.session.id, created.access_token, expected_revision=0)
+    assert refreshed.revision == 0 and refreshed.expires_in_seconds == 30
+    now[0] = 140
+    assert store.get(created.session.id, created.access_token).expires_in_seconds == 10
+    with pytest.raises(AssessmentError, match="changed"):
+        store.touch(created.session.id, created.access_token, expected_revision=1)
+    assert store.get(created.session.id, created.access_token).expires_in_seconds == 10
+
+
+def _pdf_text(pdf):
+    streams = []
+    for value in re.findall(rb"stream\r?\n(.*?)endstream", pdf, re.S):
+        try:
+            streams.append(zlib.decompress(base64.a85decode(value.strip(), adobe=True)))
+        except (ValueError, zlib.error):
+            pass
+    raw = b"\n".join(streams)
+    fragments = re.findall(rb"\(((?:\\.|[^\\)])*)\)", raw)
+    return b" ".join(re.sub(rb"\\([\\()])", rb"\1", item) for item in fragments)
+
+
+def test_pdf_matches_only_completed_reviewed_facts_and_includes_unknowns():
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    with pytest.raises(AssessmentError):
+        build_assessment_pdf(snapshot)
+    snapshot = store.unknown(snapshot.id, token, snapshot.revision, "unknown-dressing", "dressing",
+                             "No direct observation", "relative")
+    snapshot = complete(store, token, snapshot)
+    pdf = build_assessment_pdf(snapshot)
+    assert pdf.startswith(b"%PDF")
+    text = _pdf_text(pdf)
+    assert b"No direct observation" in text
+    assert b"Fictional observation: manages independently." in text
+    assert b"No hours or level calculation" in text
+    assert b"Unknown information does not mean no care need" in text
+    assert all(answer.confirmed for answer in snapshot.answers.values())
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(assessment, "store", AssessmentStore())
+    app = FastAPI()
+    app.include_router(router)
+    with TestClient(app) as client:
+        yield client
+
+
+def test_http_contract_consent_authentication_no_store_and_pdf_gate(client):
+    assert client.post("/api/assessment/start", json={"lang": "en", "consent": False}).status_code == 422
+    started = client.post("/api/assessment/start", json={"lang": "en", "consent": True})
+    assert started.status_code == 201 and started.headers["cache-control"] == "no-store"
+    body = started.json()
+    base = f"/api/assessment/{body['session']['id']}"
+    headers = {"Authorization": f"Bearer {body['access_token']}"}
+    assert client.get(base).status_code == 401
+    assert client.get(base, headers={"Authorization": "Bearer wrong"}).status_code == 404
+    assert client.get(base + "/report", headers=headers).status_code == 409
+    ready = client.post(base + "/ready", headers=headers, json={"revision": 0, "command_id": "ready"})
+    assert ready.status_code == 200 and ready.json()["question_id"] == "dressing"
+    snapshot = ready.json()
+    facts = independent("dressing", source_quote="Fictional contact test@example.com")
+    saved = client.post(base + "/answer", headers=headers, json={
+        "revision": snapshot["revision"], "command_id": "answer", "question_id": "dressing", "facts": facts})
+    assert saved.status_code == 200
+    assert saved.json()["answers"]["dressing"]["facts"]["source_quote"] == "Fictional contact [EMAIL]"
+    assert "access_token" not in saved.json()
+    assert client.delete(base, headers=headers).status_code == 204
+    assert client.get(base, headers=headers).status_code == 404
+
+
+def test_http_rejects_extra_mutation_fields_and_invalid_task_values(client):
+    created = client.post("/api/assessment/start", json={"lang": "de", "consent": True}).json()
+    base = f"/api/assessment/{created['session']['id']}"
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+    assert client.post(base + "/ready", headers=headers,
+                       json={"revision": 0, "command_id": "ready", "phase": "completed"}).status_code == 422
+    client.post(base + "/ready", headers=headers, json={"revision": 0, "command_id": "ready"})
+    invalid = {"revision": 1, "command_id": "answer", "question_id": "dressing",
+               "facts": {"tasks": {"select_clothes": "probably"}}}
+    assert client.post(base + "/answer", headers=headers, json=invalid).status_code == 422

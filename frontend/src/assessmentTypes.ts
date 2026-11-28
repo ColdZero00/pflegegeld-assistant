@@ -1,0 +1,73 @@
+export type Language = "de" | "en";
+export type Localized = Record<Language, string>;
+export type Ability = "independent" | "partial" | "dependent" | "unknown";
+export type Frequency = "daily" | "weekly" | "occasional" | "not_applicable" | "unknown";
+export type Source = "self" | "relative" | "caregiver" | "unknown";
+
+export interface AssessmentQuestion {
+  id: string;
+  label: Localized;
+  prompt: Localized;
+  guidance: Localized;
+  subtasks: string[];
+}
+
+export interface AssessmentSection {
+  id: string;
+  title: Localized;
+  questions: AssessmentQuestion[];
+}
+
+export interface Facts {
+  ability?: Ability | null;
+  physical_help?: boolean | null;
+  guidance?: boolean | null;
+  supervision?: boolean | null;
+  frequency?: Frequency | null;
+  reason?: string | null;
+  source?: Source | null;
+  source_quote?: string | null;
+  notes?: string | null;
+  aids?: string | null;
+  unknown_reason?: string | null;
+  tasks?: Record<string, Ability> | null;
+}
+
+export interface AssessmentAnswer {
+  question_id: string;
+  facts: Facts;
+  status: "partial" | "pending_review" | "unknown" | "confirmed";
+  confirmed: boolean;
+}
+
+export interface AssessmentSession {
+  id: string;
+  lang: Language;
+  revision: number;
+  phase: "awaiting_ready" | "interview" | "section_review" | "completed";
+  section_id: string | null;
+  question_id: string | null;
+  sections: AssessmentSection[];
+  answers: Record<string, AssessmentAnswer>;
+  missing_fields: string[];
+  expires_in_seconds: number;
+}
+
+export interface SessionAccess {
+  id: string;
+  token: string;
+}
+
+export interface AssessmentConfig {
+  sections: AssessmentSection[];
+  realtime_available: boolean;
+  assistant_available: boolean;
+  privacy_filter_configured: boolean;
+}
+
+export interface ConversationTurn {
+  session: AssessmentSession;
+  reply: string;
+  redacted_text: string;
+  privacy_redacted: boolean;
+}

@@ -18,6 +18,9 @@ node_modules/
 dist/
 
 # Misc
+.tools/
+.models/
+debug.log
 .DS_Store
 demo/backup*.mp4
 

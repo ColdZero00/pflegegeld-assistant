@@ -1,14 +1,65 @@
-from fastapi import FastAPI
+import asyncio
+from contextlib import asynccontextmanager, suppress
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import router
+from . import assessment
+from .assessment_api import router as assessment_router
+from .conversation import conversation
+from .conversation_api import router as conversation_router
 from .config import settings
 
-app = FastAPI(title="Pflegegeld Assistant", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async def expire_sessions():
+        while True:
+            assessment.store.cleanup()
+            conversation.cleanup()
+            await asyncio.sleep(15)
+
+    expiry = asyncio.create_task(expire_sessions())
+    try:
+        yield
+    finally:
+        expiry.cancel()
+        with suppress(asyncio.CancelledError):
+            await expiry
+        conversation.clear()
+        # No patient state survives server shutdown.
+        assessment.store.clear()
+
+
+app = FastAPI(title="Pflegegeld Assistant", version="0.2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(router)
+app.include_router(assessment_router)
+app.include_router(conversation_router)
+
+
+@app.middleware("http")
+async def private_api_responses(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "on-device-speech-recognition=(self)"
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, error: RequestValidationError):
+    # Pydantic's default response includes invalid input, which can contain PII.
+    details = [{"loc": item["loc"], "msg": "Invalid or missing field", "type": item["type"]}
+               for item in error.errors()]
+    return JSONResponse(status_code=422, content={"detail": details}, headers={"Cache-Control": "no-store"})
 
 # One-process hosting: if the frontend was built (frontend/dist), serve it from the same server.
 if settings.frontend_dist.exists():

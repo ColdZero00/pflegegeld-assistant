@@ -11,6 +11,7 @@
 | `07-plan-pflegegeld.md` | **Build plan for the chosen idea** (stack, voice, split, timeline) |
 | `08-mvp-review-notes.md` | Review of the team MVP spec: must-fix items |
 | `09-mvp-spec-from-team.md` | Team MVP spec (Markdown copy of `team/Pflegegeld_Assistant_MVP.docx`) |
+| `10-interview-implementation.md` | Implemented section-based interview, local Privacy Filter setup, API and validation |
 | `team/` | Original documents from teammates |
 | `pitch/` | Pitch outline, facts with sources, demo script |
 | `html/` | HTML copies of some docs for easy viewing |
