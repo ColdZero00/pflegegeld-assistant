@@ -219,18 +219,11 @@ section.tint{background:var(--white);border-block:1px solid var(--line)}
 .final{position:relative;overflow:hidden}
 .final .wave{position:absolute;right:-180px;top:50%;transform:translateY(-50%);width:460px;opacity:.08;pointer-events:none}
 .final .tagline{margin-top:0}
-footer{border-top:1px solid var(--line);padding-block:40px 56px}
-footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:24px;align-items:flex-end}
-footer .team b{display:block;font-size:16px}
-footer .team p{font-size:15px;color:var(--grey-dark)}
-footer .meta{text-align:right;font-size:15px;color:var(--grey-dark)}
-footer .meta a{color:var(--navy);font-weight:500}
-.disclaimer{width:min(var(--max),100% - 48px);margin:24px auto 0;font-size:14px;color:var(--grey)}
 @media (prefers-reduced-motion:no-preference){.js .reveal{opacity:0;transform:translateY(16px);transition:opacity .6s ease,transform .6s cubic-bezier(.2,.7,.2,1)}.js .reveal.in{opacity:1;transform:none}}
 @media (max-width:1000px){.flow{grid-template-columns:repeat(3,minmax(0,1fr))}.flow li:nth-child(3)::after{display:none}}
 @media (max-width:900px){.problem-grid,.solution-grid,.demo-grid{grid-template-columns:1fr}.demo-grid{justify-items:center}.cap{width:100%}.chips{grid-template-columns:1fr 1fr}.nav ul li:not(.nav-cta){display:none}.nav ul{gap:10px}}
 @media (max-width:1200px){.hero .wave,.final .wave{display:none}}
-@media (max-width:560px){body{font-size:17px}.chips{grid-template-columns:1fr}.flow{grid-template-columns:1fr}.flow li::after{display:none}footer .meta{text-align:left}.night,.summary{padding:28px 24px}.phone{height:660px}}
+@media (max-width:560px){body{font-size:17px}.chips{grid-template-columns:1fr}.flow{grid-template-columns:1fr}.flow li::after{display:none}.night,.summary{padding:28px 24px}.phone{height:660px}}
 .nav a.btn-primary,.nav a.btn-primary:hover{color:var(--paper)}
 @media (max-width:1100px){.nav .long{display:none}}
 @media (max-width:420px){.nav .lockup{font-size:26px}.nav .btn{padding:8px 12px;font-size:14px}}
@@ -414,19 +407,6 @@ footer .meta a{color:var(--navy);font-weight:500}
   </section>
 </main>
 
-<footer>
-  <div class="wrap">
-    <div class="team">
-      <b>Team: Problem 99</b>
-      <p>Vladislav Golovatenko · Muhammet İbrahim Kaya · <a href="https://www.linkedin.com/in/sergeish/">Sergei Shcheblykin</a> · Pavel Iakovets</p>
-    </div>
-    <div class="meta">
-      <p>AAU AI Hackathon 2026</p>
-      <p><a href="https://github.com/ColdZero00/pflegegeld-assistant">github.com/ColdZero00/pflegegeld-assistant</a></p>
-    </div>
-  </div>
-  <p class="disclaimer">gehört is a preparation aid, not an official assessment: the assessor and the pension insurance decide the level. Anna, Maria and the demo answers are an invented example.</p>
-</footer>
 
 <script>
 {
