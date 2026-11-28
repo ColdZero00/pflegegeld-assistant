@@ -164,7 +164,7 @@ function harness(options = {}) {
   const sample = [...quiet.state.intervals.values()][0].callback;
   sample(); assert.equal(quietDevice.stopCalls, 0);
   quiet.state.amplitude = 0.1; sample(); quiet.state.amplitude = 0;
-  quiet.state.now += 1799; sample(); assert.equal(quietDevice.stopCalls, 0);
+  quiet.state.now += 1199; sample(); assert.equal(quietDevice.stopCalls, 0);
   quiet.state.now++; sample(); sample(); assert.equal(quietDevice.stopCalls, 1);
   quietDevice.data(); quietDevice.end(); assert.equal(quietAnswers.length, 1);
 

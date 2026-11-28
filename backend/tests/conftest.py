@@ -9,6 +9,8 @@ import app.conversation as conversation
 def _no_background_preparation(monkeypatch, tmp_path):
     # Session logs of test runs go to a temporary folder, never into the repository.
     monkeypatch.setattr(settings, "session_log_dir", str(tmp_path / "sessions"))
+    # The fast path is tested in test_fast_path.py; other tests exercise the big-model path.
+    monkeypatch.setattr(settings, "fast_engine", False)
     # Startup warm-up and prompt pre-synthesis run real models/providers; tests opt in explicitly.
     monkeypatch.setattr(settings, "warmup_models", False)
     monkeypatch.setattr(settings, "speech_prepare", False)

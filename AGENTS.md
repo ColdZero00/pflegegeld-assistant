@@ -31,6 +31,7 @@ A voice/text assistant that helps Austrian families prepare for the Pflegegeld (
 | Developer page vs user page | `frontend/src/main.tsx` (`/dev`), `AssessmentApp.tsx` (`developer` prop), `Progress.tsx`, `DebugPanel.tsx` | User page stays minimal: no technical notes, providers or debug panels |
 | Skip question / "I don't know" | `conversation.py` (`skip`, `_SKIP_REASONS`), `conversation_api.py` (`/skip`), `AssessmentApp.tsx` (`.voice-skip`) | Recorded as unknown with a reason for the assessor |
 | Session Q&A log (exact answers) | `session_log.py`, hooks in `Conversation.turn` / `skip`, `assessment_api.py` start/delete | `logs/sessions/*.jsonl`, ignored by Git, personal data: `SESSION_LOG=false` turns it off; tests write to a temp folder |
+| Answer analysis speed (tiers) | `fast_path.py` (rules, small model), `conversation.py` (`_turn`, `_engine`, `FILLERS`), `scripts/analyse_sessions.py` | `docs/20-fast-engine.md`; keep `FILLERS` identical to `voiceCopy.ts` `fillers` |
 
 ## Working rules
 

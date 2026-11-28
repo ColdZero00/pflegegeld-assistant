@@ -1,0 +1,181 @@
+"""Fast answer analysis before the big model (docs/20-fast-engine.md).
+
+Tier 1 – rules (~0 ms): only unambiguous short answers ("she does it herself, no problem",
+          "every day" when frequency is asked, "I don't know").
+Tier 2 – a small local model (~1–2 s): Ollama with a tiny per-question JSON form enforced by
+          the server (structured output), temperature 0, thinking off. It also says whether the
+          answer was clear; anything unclear goes to tier 3.
+Tier 3 – the big model (conversation.propose), only when tiers 1 and 2 are not sure.
+
+Every tier only PROPOSES facts. The interview state machine still validates them, asks at most
+one clarification and records unknown, exactly as for the big model. Text sent here never leaves
+the machine (local rules and a local model).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import re
+
+import httpx
+
+from . import assessment, debug_log
+from .assessment_models import Facts, SessionSnapshot
+from .config import settings
+from .subject import is_self, relations_in
+
+
+@dataclass
+class FastResult:
+    engine: str            # "rules" or "fast_model"
+    action: str            # "save" | "clarify" | "unknown"
+    facts: Facts
+    bridge: str
+
+
+# ---------------------------------------------------------------- tier 1: rules
+_HELP_WORDS = re.compile(
+    r"hilf|helf|unterstütz|erinner|brauch|benötig|manchmal|aber|\bnur\b|nicht mehr|schwer|mühe|kann nicht|"
+    r"schafft (?:es )?nicht|stürz|gefahr|vergess|vergiss|angst|tochter|sohn|pflege|"
+    r"help|remind|need|sometimes|\bbut\b|\bonly\b|except|difficult|hard|can'?t|cannot|struggl|fall|forget|"
+    r"daughter|\bson\b|husband|wife", re.IGNORECASE)
+# When the interview is about someone else, "I" in the answer is usually the helper.
+_HELPER_SELF = re.compile(r"\bich\b|\bwir\b|\bi\b|\bme\b|\bwe\b", re.IGNORECASE)
+_INDEPENDENT = re.compile(
+    r"\b(?:allein|alleine|selbst|selber|selbstständig|selbständig|ohne hilfe|kein problem|problemlos|keine hilfe|"
+    r"klappt gut|geht gut|alles gut|herself|himself|myself|by (?:her|him|my)self|alone|on (?:her|his|my) own|"
+    r"without (?:any )?help|no problem|no help|fine|independent(?:ly)?)\b", re.IGNORECASE)
+_UNKNOWN = re.compile(
+    r"^\W*(?:ich\s+)?(?:weiß\s+(?:ich\s+|es\s+|das\s+)?nicht(?:\s+genau)?|keine\s+ahnung|i\s+don'?t\s+know|"
+    r"no\s+idea|not\s+sure|keine\s+angabe)\W*$", re.IGNORECASE)
+_FREQUENCY = {
+    "daily": re.compile(r"täglich|jeden (?:tag|morgen|abend)|jede nacht|morgens und abends|mal (?:am|pro) tag|"
+                        r"every (?:day|morning|evening|night)|daily|each day|times a day|a day\b", re.IGNORECASE),
+    "weekly": re.compile(r"wöchentlich|jede woche|(?:ein|zwei|drei)mal (?:in der|pro|die) woche|mal (?:in der|pro) woche|"
+                         r"every week|weekly|times a week|once a week|a week\b", re.IGNORECASE),
+    "occasional": re.compile(r"manchmal|ab und zu|gelegentlich|selten|hin und wieder|sometimes|now and then|"
+                             r"occasionally|rarely|once in a while", re.IGNORECASE),
+}
+
+
+def _words(text: str) -> int:
+    return len(re.findall(r"\w+", text))
+
+
+def rules(snapshot: SessionSnapshot, text: str) -> FastResult | None:
+    """Only answers whose meaning is certain; everything else returns None."""
+    if not settings.fast_engine:
+        return None
+    if snapshot.phase != "interview" or not snapshot.question_id or snapshot.subject_check:
+        return None
+    focus = snapshot.missing_fields[0] if snapshot.missing_fields else "ability"
+    if _UNKNOWN.match(text) and _words(text) <= 6:
+        reason = ("Die befragte Person wusste es nicht – bitte beim Begutachtungstermin klären." if snapshot.lang == "de"
+                  else "The person answering did not know – please clarify at the assessment visit.")
+        return FastResult("rules", "unknown", Facts(ability="unknown", unknown_reason=reason), "")
+    if focus == "frequency" and _words(text) <= 12:
+        found = [name for name, pattern in _FREQUENCY.items() if pattern.search(text)]
+        if len(found) == 1:
+            return FastResult("rules", "save", Facts(frequency=found[0]), _bridge("help", snapshot))
+    helper_named = not is_self(snapshot.subject) and _HELPER_SELF.search(text)
+    if focus == "ability" and _words(text) <= 18 and _INDEPENDENT.search(text) and not _HELP_WORDS.search(text) \
+            and not helper_named and not relations_in(text) and not re.search(r"\bnicht\b|\bnot\b|\bno\b(?! problem| help)", text, re.IGNORECASE):
+        return FastResult("rules", "save", Facts(ability="independent"), _bridge("independent", snapshot))
+    return None
+
+
+# ---------------------------------------------------------------- tier 2: small local model
+_TRI = {"type": "string", "enum": ["yes", "no", "not_said"]}
+_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "clear": {"type": "boolean"},
+        "about_someone_else": {"type": "boolean"},
+        "ability": {"type": "string", "enum": ["independent", "partial", "dependent", "unknown", "not_said"]},
+        "physical_help": _TRI, "reminders_or_guidance": _TRI, "someone_nearby_for_safety": _TRI,
+        "frequency": {"type": "string", "enum": ["daily", "weekly", "occasional", "not_said"]},
+        "reason": {"type": "string", "maxLength": 160},
+    },
+    "required": ["clear", "about_someone_else", "ability", "physical_help", "reminders_or_guidance",
+                 "someone_nearby_for_safety", "frequency", "reason"],
+}
+_PROMPT = """You fill a tiny form from ONE answer in an Austrian care-allowance interview.
+Activity: {activity}. Question asked: {asked}
+The answer describes {who}. Known so far: {known}
+Rules: judge like an assessor. independent = manages alone. partial = needs help with some
+parts or sometimes (minor help with one small part is partial). dependent = someone must do
+most of it. Help given only out of habit is not a need. Use not_said for anything the answer
+does not say. reason: why it is hard, in the answer's own words, max 12 words, else "".
+clear = false if the answer is vague, contradictory, off-topic, a question, or you are unsure.
+about_someone_else = true if it describes a different person's own abilities.
+Answer: {answer}"""
+
+
+def fast_model(snapshot: SessionSnapshot, text: str, known: Facts | None) -> FastResult | None:
+    """One small structured call; None when unavailable, slow, unclear or about someone else."""
+    if not settings.fast_engine or not settings.fast_llm_model or snapshot.subject_check:
+        return None
+    question = assessment.QUESTIONS.get(snapshot.question_id or "")
+    if question is None:
+        return None
+    asked = (snapshot.active_prompt.en if snapshot.active_prompt else question.prompt.en)
+    who = "the user themselves" if is_self(snapshot.subject) else f"the person the user cares for ({snapshot.subject.relation})"
+    known_text = json.dumps(known.model_dump(exclude_none=True, exclude={"source_quote", "source"}), ensure_ascii=False) if known else "{}"
+    prompt = _PROMPT.format(activity=question.label.en, asked=asked, who=who, known=known_text, answer=text[:1500])
+    base = settings.local_llm_base_url.rstrip("/").removesuffix("/v1")
+    try:
+        with debug_log.step("fast_model"), httpx.Client(timeout=settings.fast_llm_timeout_seconds) as client:
+            response = client.post(base + "/api/chat", json={
+                "model": settings.fast_llm_model, "stream": False, "think": False, "format": _SCHEMA,
+                "keep_alive": settings.ollama_keep_alive,
+                "options": {"temperature": 0, "num_predict": 160},
+                "messages": [{"role": "user", "content": prompt}],
+            })
+            response.raise_for_status()
+            data = json.loads(response.json()["message"]["content"])
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+        debug_log.note(fast_model_failed=type(error).__name__)
+        return None
+    if not isinstance(data, dict) or not data.get("clear") or data.get("about_someone_else"):
+        debug_log.note(fast_model_unclear=True)
+        return None
+    flags = {"physical_help": data.get("physical_help"), "guidance": data.get("reminders_or_guidance"),
+             "supervision": data.get("someone_nearby_for_safety")}
+    values: dict = {key: value == "yes" for key, value in flags.items() if value in ("yes", "no")}
+    if data.get("ability") in ("independent", "partial", "dependent"):
+        values["ability"] = data["ability"]
+    if data.get("frequency") in ("daily", "weekly", "occasional"):
+        values["frequency"] = data["frequency"]
+    if isinstance(data.get("reason"), str) and data["reason"].strip():
+        values["reason"] = data["reason"].strip()[:300]
+    if values.get("ability") == "independent":
+        # "Manages alone" with a kind of help or a frequency is contradictory: let the big model decide.
+        if any(values.get(key) for key in ("physical_help", "guidance", "supervision")) or "frequency" in values:
+            return None
+        values = {"ability": "independent"}
+    if not values:
+        return None
+    try:
+        facts = Facts.model_validate(values)
+    except ValueError:
+        return None
+    kind = "independent" if facts.ability == "independent" else "help"
+    return FastResult("fast_model", "save", facts, _bridge(kind, snapshot))
+
+
+# ---------------------------------------------------------------- predefined warm sentences
+_BRIDGES = {
+    "independent": {"de": ("Schön, das klappt also gut.", "Gut zu hören, danke.", "Prima, das notiere ich so."),
+                    "en": ("Good, so that works well.", "Good to hear, thank you.", "Lovely, I'll note that down.")},
+    "help": {"de": ("Danke, das notiere ich mir so.", "Verstehe, danke für die Erklärung.", "Danke, das hilft mir weiter."),
+             "en": ("Thank you, I'll note that down.", "I see, thanks for explaining.", "Thank you, that helps.")},
+}
+
+
+def _bridge(kind: str, snapshot: SessionSnapshot) -> str:
+    options = _BRIDGES[kind][snapshot.lang if snapshot.lang in ("de", "en") else "de"]
+    return options[(snapshot.revision + len(snapshot.answers)) % len(options)]
+
+
+def bridges(lang: str) -> list[str]:
+    return [text for group in _BRIDGES.values() for text in group[lang]]

@@ -15,6 +15,8 @@
        Existing values (your API keys) are never overwritten.
   Total download: about 9 GB. Models land in .models\ (ignored by git).
 
+.PARAMETER FastModel
+  Small Ollama model for the fast answer path (default qwen3:1.7b).
 .PARAMETER Model
   Ollama model for the local profile. qwen3:8b fits an 8 GB GPU (RTX 4070 laptop).
   Use qwen3:14b with 12 GB+ VRAM, or qwen2.5:7b-instruct as a faster alternative.
@@ -24,6 +26,7 @@
 #>
 param(
     [string]$Model = 'qwen3:8b',
+    [string]$FastModel = 'qwen3:1.7b',
     [switch]$SkipPrivacyFilter,
     [switch]$SkipOllama
 )
@@ -96,7 +99,11 @@ if (-not $SkipOllama) {
     try { Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 3 | Out-Null }
     catch { Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden; Start-Sleep -Seconds 5 }
     Run $ollama pull $Model
-    Done "Ollama ready with $Model (it uses your NVIDIA GPU automatically)."
+    # Small model for the fast answer path (docs/20-fast-engine.md), about 1.4 GB.
+    Run $ollama pull $FastModel
+    # Keep models loaded between answers, so no answer waits for a model to load.
+    [Environment]::SetEnvironmentVariable('OLLAMA_KEEP_ALIVE', '30m', 'User')
+    Done "Ollama ready with $Model and $FastModel (it uses your NVIDIA GPU automatically)."
 }
 
 # ---------------------------------------------------------------- 3b. cloudflared (phone link)

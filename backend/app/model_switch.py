@@ -42,12 +42,16 @@ class ModelState(Model):
     tts_available: bool
     chat_providers: list[ProviderState]
     tts_providers: list[ProviderState]
+    fast_engine: bool
+    fast_model: str
 
 
 class ModelChoice(Model):
     chat: Literal["openai", "anthropic", "local"]
     model: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9._:/-]+$")
     tts: Literal["elevenlabs", "openai", "piper", "browser"]
+    fast_engine: bool | None = None
+    fast_model: str | None = Field(default=None, max_length=100, pattern=r"^[A-Za-z0-9._:/-]*$")
 
 
 def _local_models() -> list[str]:
@@ -78,7 +82,8 @@ def _state() -> ModelState:
     ]
     return ModelState(enabled=settings.model_switch, chat=settings.chat, model=current, tts=settings.tts,
                       assistant_available=chat_providers.configured() and ready_for("chat"),
-                      tts_available=tts_configured(), chat_providers=chat, tts_providers=voices)
+                      tts_available=tts_configured(), chat_providers=chat, tts_providers=voices,
+                      fast_engine=settings.fast_engine, fast_model=settings.fast_llm_model)
 
 
 @router.get("", response_model=ModelState)
@@ -95,6 +100,10 @@ def switch_models(choice: ModelChoice):
     settings.chat_provider = choice.chat
     setattr(settings, _MODEL_FIELD[choice.chat], choice.model)
     settings.tts_provider = choice.tts
+    if choice.fast_engine is not None:
+        settings.fast_engine = choice.fast_engine
+    if choice.fast_model is not None:
+        settings.fast_llm_model = choice.fast_model
     return _state()
 
 

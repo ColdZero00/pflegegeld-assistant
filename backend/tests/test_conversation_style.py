@@ -246,3 +246,31 @@ def test_dementia_finding_is_only_recorded_when_the_person_talks_about_one():
     assert chat._MEDICAL_FINDING.search("The doctor said it's early Alzheimer's")
     assert not chat._MEDICAL_FINDING.search("Sie kann ein, zwei Stunden allein bleiben")
     assert chat._YES_NO.search("Nein, das nicht") and chat._YES_NO.search("Yes")
+
+
+def test_clear_answer_is_handled_by_rules_without_the_big_model(ready, monkeypatch, tmp_path):
+    import json
+    monkeypatch.setattr(settings, "fast_engine", True)
+    monkeypatch.setattr(settings, "fast_llm_model", "")  # tier 2 off: rules only
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("The big model must not be called"))
+    body = ready("I get dressed on my own, no problem.", "one").json()
+    assert body["session"]["question_id"] == "body_care"
+    assert body["session"]["answers"]["dressing"]["facts"]["ability"] == "independent"
+    events = [json.loads(line) for file in (tmp_path / "sessions").glob("*.jsonl") for line in file.read_text(encoding="utf-8").splitlines()]
+    turn = next(event for event in events if event["event"] == "turn")
+    assert turn["engine"] == "rules" and turn["model"] == "rules"
+
+
+def test_unclear_answer_falls_through_to_the_big_model(ready, monkeypatch, tmp_path):
+    import json
+    monkeypatch.setattr(settings, "fast_engine", True)
+    monkeypatch.setattr(settings, "fast_llm_model", "")
+    calls = []
+    def big(*args):
+        calls.append(args)
+        return chat.Proposal(action="save", facts=Facts(ability="partial", physical_help=True, frequency="daily", reason="arthritis"))
+    monkeypatch.setattr(chat, "propose", big)
+    ready("Mostly alone, but my daughter helps with buttons every morning.", "one")
+    assert len(calls) == 1
+    events = [json.loads(line) for file in (tmp_path / "sessions").glob("*.jsonl") for line in file.read_text(encoding="utf-8").splitlines()]
+    assert next(event for event in events if event["event"] == "turn")["engine"] == "large_model"

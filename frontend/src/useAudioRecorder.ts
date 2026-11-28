@@ -23,6 +23,9 @@ function release(capture: Capture) {
   try { if (capture.context) void capture.context.close().catch(() => {}); } catch { /* Already closed. */ }
 }
 
+/** Pause after speech that ends and sends the answer (was 1.8 s). */
+const SILENCE_MS = 1200;
+
 /** Record locally into RAM, then upload only to the application's own backend. */
 export function useAudioRecorder() {
   const available = Boolean(window.isSecureContext && typeof navigator.mediaDevices?.getUserMedia === "function" && typeof MediaRecorder !== "undefined");
@@ -128,7 +131,7 @@ export function useAudioRecorder() {
             analyser.getFloatTimeDomainData(data);
             const rms = Math.sqrt(data.reduce((sum, sample) => sum + sample * sample, 0) / data.length);
             if (rms >= 0.018) lastSpeech = Date.now();
-            else if (lastSpeech && Date.now() - lastSpeech >= 1800) finish();
+            else if (lastSpeech && Date.now() - lastSpeech >= SILENCE_MS) finish();
             else if (!lastSpeech && options.idleMs && Date.now() - opened >= options.idleMs) { cancel(); options.onIdle?.(); }
           }, 100);
         }

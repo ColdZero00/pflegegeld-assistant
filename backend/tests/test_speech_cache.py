@@ -87,7 +87,7 @@ def test_fixed_questions_are_prepared_in_the_background_and_reused_after_restart
         session, headers = begin(client)
         route.prewarm([(question, "en")])
         stored = disk / f"{speech_cache._key(question, 'en', 'global')}.json"
-        wait_for(stored.exists)
+        wait_for(stored.exists, seconds=10.0)  # startup phrases and fillers are prepared first
     calls.clear()
     with TestClient(app) as client:  # memory cleared: served from disk, no new synthesis
         session, headers = begin(client)

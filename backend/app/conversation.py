@@ -21,7 +21,7 @@ from pydantic import Field, ValidationError
 from . import assessment, debug_log
 from .assessment_models import Command, Facts, Localized, Model, SessionSnapshot, Subject
 from .config import settings
-from . import chat_providers, session_log
+from . import chat_providers, fast_path, session_log
 from .privacy_guard import PrivacyBlocked, mask_local, sanitize_for_external
 from .subject import RELATIONS, Subject as _SubjectModel, classify as classify_subject, describe, is_self, \
     normalize, relations_in, same_person, source_for
@@ -507,6 +507,13 @@ _BROWSER_PHRASES = {
 }
 
 
+# Played by the browser while a slow answer is analysed (keep identical to voiceCopy.ts "fillers").
+FILLERS = {
+    "de": ("Mhm, einen Moment.", "Danke, ich notiere mir das kurz.", "Einen kleinen Moment bitte."),
+    "en": ("Mm-hm, one moment.", "Thank you, let me note that down.", "Just a moment, please."),
+}
+
+
 def prompts_for(subject: Subject | None, lang: str, after: str | None = None) -> list[str]:
     """Fixed prompts for one person, most likely next first: following questions, then follow-ups."""
     ids = list(assessment.QUESTIONS)
@@ -532,6 +539,7 @@ def fixed_prompts(lang: str) -> frozenset[str]:
     subjects = [_SubjectModel(kind="self")] + [_SubjectModel(kind="other", relation=key) for key in RELATIONS]
     texts = {text for subject in subjects for text in prompts_for(subject, lang)}
     texts.update(_BROWSER_PHRASES.get(lang, ()))
+    texts.update(FILLERS.get(lang, ()))
     texts.update({_ask_subject(lang), _ask_who(lang)})
     return frozenset(texts)
 
@@ -561,6 +569,7 @@ def startup_phrases() -> list[tuple[str, str]]:
     items = []
     for lang in ("de", "en"):
         items += [(_BROWSER_PHRASES[lang][0], lang), (_BROWSER_PHRASES[lang][1], lang)]
+        items += [(text, lang) for text in FILLERS[lang]]
         items += [(text, lang) for text in prompts_for(_SubjectModel(kind="self"), lang)[:2]]
     return items
 
@@ -763,6 +772,10 @@ def _model_failed(snapshot: SessionSnapshot) -> Proposal:
         if snapshot.lang == "de" else "Sorry, I didn't quite catch that just now."))
 
 
+# Which tier answered the current turn: rules, fast_model or large_model (logged per answer).
+_engine: contextvars.ContextVar[str] = contextvars.ContextVar("engine", default="")
+
+
 class SkipRequest(Model):
     revision: int = Field(ge=0)
     command_id: str = Field(min_length=1, max_length=100)
@@ -826,6 +839,7 @@ class Conversation:
         started = time.monotonic()
         entry = {"input": "voice" if spoken else "text", "question_id": before.question_id, "phase": before.phase,
                  "asked": session_log.last_prompt(session_id), "answer": req.text, **session_log.model_info()}
+        _engine.set("")
         try:
             response = self._turn(session_id, token, req)
         except Exception as error:
@@ -835,6 +849,10 @@ class Conversation:
             raise
         after = response.session
         answer = after.answers.get(before.question_id) if before.question_id else None
+        engine = _engine.get() or "local_rules"
+        entry["engine"] = engine
+        if engine in ("rules", "fast_model"):
+            entry["model"] = settings.fast_llm_model if engine == "fast_model" else "rules"
         session_log.write(session_id, "turn", **entry, ms=round((time.monotonic() - started) * 1000),
                           reply=response.reply, next_question_id=after.question_id, next_phase=after.phase,
                           status=answer.status if answer else None,
@@ -900,12 +918,26 @@ class Conversation:
                 return response
             if not chat_providers.configured():
                 raise assessment.AssessmentError(503, "The conversational assistant is unavailable. Please use the structured form.", "ai_unavailable")
-            safe_text = sanitize_for("chat", req.text)
-            marker = _prefiltered.set(safe_text)
-            try:
-                result = propose(snapshot, safe_text)
-            finally:
-                _prefiltered.reset(marker)
+            # Fast path first (docs/20-fast-engine.md): rules, then a small local model. Both run
+            # on this machine, so the local mask is enough; the external filter runs only if the
+            # big model is needed.
+            local_text = mask_local(req.text)
+            previous_answer = snapshot.answers.get(snapshot.question_id)
+            fast = fast_path.rules(snapshot, local_text) or fast_path.fast_model(
+                snapshot, local_text, previous_answer.facts if previous_answer else None)
+            if fast:
+                safe_text = local_text if not settings.is_external("chat") else sanitize_for("chat", req.text)
+                result = Proposal(action=fast.action, bridge=fast.bridge, facts=fast.facts)
+                _engine.set(fast.engine)
+            else:
+                safe_text = sanitize_for("chat", req.text)
+                marker = _prefiltered.set(safe_text)
+                try:
+                    result = propose(snapshot, safe_text)
+                finally:
+                    _prefiltered.reset(marker)
+                _engine.set("large_model")
+            debug_log.note(engine=_engine.get())
             if assessment.store.get(session_id, token).revision != snapshot.revision:
                 raise assessment.AssessmentError(409, "The interview changed while the assistant was replying. Please review the current question.")
             # Facts are proposals; the session FSM alone decides whether to

@@ -53,6 +53,9 @@ export default function AssessmentApp({ developer = false, onSession }: {
   });
   const [idle, setIdle] = useState(false);
   const autoListened = useRef("");
+  // A short spoken filler when an answer takes longer (the big model is thinking).
+  const filler = useRef<{ timer: number; playing: Promise<void> | null } | null>(null);
+  const fillerCount = useRef(0);
 
   const push = useCallback((item: { kind: "ask" | "say"; text: string } | { kind: "card"; questionId: string }) => {
     const id = nextId.current++;
@@ -127,6 +130,7 @@ export default function AssessmentApp({ developer = false, onSession }: {
       outcome: cause instanceof NetworkFailure ? cause.stage : undefined,
       error: cause instanceof Error ? cause.name : "unknown" });
     currentInteraction()?.end(kind);
+    await stopFiller();
     if (kind === "expired") { reset(); setError(t.expired); return; }
     if (kind === "stale" && access.current) {
       try {
@@ -175,8 +179,28 @@ export default function AssessmentApp({ developer = false, onSession }: {
     return () => window.clearInterval(clock);
   }, [started, accept, reset, t]);
 
+  function startFiller() {
+    stopFiller();
+    const timer = window.setTimeout(() => {
+      if (!filler.current) return;
+      const text = t.fillers[fillerCount.current++ % t.fillers.length];
+      filler.current.playing = narrate(text);
+    }, 2500);
+    filler.current = { timer, playing: null };
+  }
+  /** Ends the filler timer; waits for a filler that is already speaking so the reply follows it smoothly. */
+  async function stopFiller() {
+    const current = filler.current;
+    filler.current = null;
+    if (!current) return;
+    window.clearTimeout(current.timer);
+    if (current.playing) await current.playing;
+  }
   // After an answer: speak the reply; at a section end ask the person to look over the cards.
-  const afterTurn = (next: AssessmentSession, reply: string) => narrate(next.phase === "section_review" ? t.reviewIntro : reply);
+  const afterTurn = async (next: AssessmentSession, reply: string) => {
+    await stopFiller();
+    await narrate(next.phase === "section_review" ? t.reviewIntro : reply);
+  };
 
   async function start() {
     if (pending.current) return;
@@ -225,6 +249,7 @@ export default function AssessmentApp({ developer = false, onSession }: {
     pending.current = true; setBusy(true); setError(""); speech.stop();
     push({ kind: "say", text: answer.trim() });
     const timing = new Interaction("text_answer");
+    startFiller();
     try {
       const result = await sendConversationTurn(current, snapshot.revision, answer.trim());
       if (access.current?.id !== current.id || operation.current !== work) return;
@@ -275,6 +300,7 @@ export default function AssessmentApp({ developer = false, onSession }: {
     const timing = currentInteraction() ?? new Interaction("audio_answer");
     timing.mark("recorded");
     logEvent({ type: "speech", name: "recording", interaction_id: timing.id, counts: { audio_bytes: audio.size } });
+    startFiller();
     try {
       const result: ConversationTurn = await sendAudioTurn(current, recordedAt.revision, audio, controller.signal);
       if (access.current?.id !== current.id || operation.current !== work) return;

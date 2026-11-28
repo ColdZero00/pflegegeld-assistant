@@ -6,6 +6,7 @@ type ModelState = {
   enabled: boolean; chat: string; model: string; tts: string;
   assistant_available: boolean; tts_available: boolean;
   chat_providers: Provider[]; tts_providers: Provider[];
+  fast_engine: boolean; fast_model: string;
 };
 
 const CHAT_NAMES: Record<string, string> = { openai: "OpenAI", anthropic: "Claude", local: "Local (Ollama)" };
@@ -16,9 +17,12 @@ const url = "/api/debug/models";
 export function ModelSwitch() {
   const [state, setState] = useState<ModelState | null>(null);
   const [chat, setChat] = useState(""); const [model, setModel] = useState(""); const [tts, setTts] = useState("");
+  const [fast, setFast] = useState(true); const [fastModel, setFastModel] = useState("");
   const [status, setStatus] = useState("");
 
-  const load = (next: ModelState) => { setState(next); setChat(next.chat); setModel(next.model); setTts(next.tts); };
+  const load = (next: ModelState) => {
+    setState(next); setChat(next.chat); setModel(next.model); setTts(next.tts); setFast(next.fast_engine); setFastModel(next.fast_model);
+  };
   useEffect(() => {
     fetch(url, { headers: demoHeaders(), cache: "no-store" })
       .then((response) => response.ok ? response.json() : null).then((body) => body && load(body)).catch(() => undefined);
@@ -29,7 +33,7 @@ export function ModelSwitch() {
   const apply = async () => {
     setStatus("…");
     const response = await fetch(url, { method: "POST", cache: "no-store",
-      headers: { ...demoHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ chat, model, tts }) });
+      headers: { ...demoHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ chat, model, tts, fast_engine: fast, fast_model: fastModel }) });
     if (!response.ok) { setStatus(`failed (${response.status})`); return; }
     const next: ModelState = await response.json();
     load(next);
@@ -53,6 +57,10 @@ export function ModelSwitch() {
     <select value={tts} onChange={(event) => setTts(event.target.value)} aria-label="Voice provider">
       {state.tts_providers.map((item) => <option key={item.id} value={item.id}>{TTS_NAMES[item.id] ?? item.id}{item.configured ? "" : " (not set up)"}</option>)}
     </select>
+    <b>Fast path</b>
+    <label><input type="checkbox" checked={fast} onChange={(event) => setFast(event.target.checked)} /> rules + small model</label>
+    <input list="model-switch-local" value={fastModel} onChange={(event) => setFastModel(event.target.value)} aria-label="Fast model" placeholder="qwen3:1.7b" />
+    <datalist id="model-switch-local">{state.chat_providers.find((item) => item.id === "local")?.models.map((name) => <option key={name} value={name} />)}</datalist>
     <button type="button" onClick={apply} disabled={!model.trim()}>Apply</button>
     <button type="button" onClick={() => window.location.reload()} title="Start a new conversation with these settings">New conversation</button>
     {status && <small>{status}</small>}

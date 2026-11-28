@@ -12,6 +12,7 @@ Start with the [project README](../README.md) for installation and daily startup
 | [15 — How it works](15-how-it-works.md) | Architecture: flow, components, privacy, API. |
 | [16 — Commands](16-commands.md) | Every command: setup, run, phone link, tests, troubleshooting. |
 | [17 — Timing and failure logs](17-timing-logs.md) | Where answer time goes and at which step requests fail: `logs/timing.jsonl`, `?debug=1` panel and `scripts/timing_report.py`. |
+| [20 — Fast engine](20-fast-engine.md) | Rules, small local model, big model only when unclear; fillers; log analysis. |
 | [19 — Conversation style](19-conversation-style.md) | How the assistant talks: warm bridge sentences, explanations when someone is unsure, the skip rule, calm handling of model failures, and the settings. |
 | [18 — Faster replies](18-faster-replies.md) | What is prepared ahead of time (speech, models, filtering), the speech cache settings and the waiting indicator. |
 

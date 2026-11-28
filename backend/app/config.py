@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     warm_replies: bool = True
     # Model and voice switch in the debug panel (?debug=1); see app/model_switch.py.
     model_switch: bool = True
+    # Fast answer analysis before the big model (app/fast_path.py, docs/20-fast-engine.md).
+    fast_engine: bool = True
+    fast_llm_model: str = "qwen3:1.7b"
+    fast_llm_timeout_seconds: float = Field(default=8, ge=1, le=60)
+    ollama_keep_alive: str = "30m"
     # Question-and-answer log per session with the exact answers (app/session_log.py).
     session_log: bool = True
     session_log_dir: str = "logs/sessions"
