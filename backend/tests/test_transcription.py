@@ -55,7 +55,7 @@ def test_audio_auth_phase_and_revision_before_transcription(client, monkeypatch)
     assert send(client, base, headers, revision=0).status_code == 409
     assert send(client, base, headers, content_type="application/json").status_code == 415
     assert send(client, base, headers, data=b"").status_code == 422
-    for index in range(3):
+    for index in range(len(assessment.SECTIONS[0].questions)):
         snapshot = client.post(base + "/unknown", headers=headers, json={"revision": snapshot["revision"],
             "command_id": f"unknown-{index}", "question_id": snapshot["question_id"], "reason": "Not observed", "source": "relative"}).json()
     assert snapshot["phase"] == "section_review"

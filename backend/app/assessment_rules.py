@@ -1,0 +1,170 @@
+"""Deterministic care-hours estimate for the 8-question interview. NO AI in here.
+
+Reads rules/einstv.yaml. Rules (see docs/14-rules-and-levels.md):
+  * only answers the user confirmed in a section review count;
+  * independent -> 0 h; unknown -> 0 h + "clarify before the visit";
+  * help (partial or dependent) needed regularly -> the full official value
+    (the EinstV has no partial-help rule);
+  * care activities need DAILY help; weekly/occasional help is a note, not hours;
+  * household activities count with daily or weekly help;
+  * a confirmed medical dementia finding adds the fixed 45 h supplement.
+The result is an estimate. The assessor and the PVA decide.
+"""
+from typing import Literal
+
+from pydantic import BaseModel
+
+from .assessment_models import Answer, SessionSnapshot
+from .engine import load_rules
+
+NoteKind = Literal["occasional", "weekly", "unknown", "frequency_unknown", "medical_finding"]
+
+
+class EstimateLine(BaseModel):
+    question_id: str
+    activity_id: str
+    label: str
+    hours: float
+    source: str
+
+
+class EstimateNote(BaseModel):
+    question_id: str
+    kind: NoteKind
+    text: str
+
+
+class Band(BaseModel):
+    id: str
+    label: str
+    levels: str
+
+
+class Estimate(BaseModel):
+    total_hours: float
+    band: Band
+    official_level: int                  # 0 = below level 1; 4 also covers "more than 180 h"
+    amount_eur: float | None
+    beyond_level_4: bool
+    beyond_note: str | None
+    subsidy_possible: bool
+    subsidy_text: str | None
+    thresholds: list[int]
+    lines: list[EstimateLine]
+    notes: list[EstimateNote]
+    counted_questions: int
+    rules_verified: bool
+    disclaimer: str
+
+
+_HELP = {"partial", "dependent"}
+_TEXT = {
+    "occasional": ("Hilfe nur an manchen Tagen: nicht automatisch gezählt. Beim Termin genau beschreiben.",
+                   "Help only on some days: not counted automatically. Describe it at the visit."),
+    "weekly": ("Hilfe nicht täglich: nicht automatisch gezählt. Beim Termin beschreiben, wie oft.",
+               "Help not daily: not counted automatically. Describe at the visit how often."),
+    "unknown": ("Unbekannt: vor dem Termin mit jemandem klären, der es weiß.",
+                "Unknown: clarify before the visit with someone who knows."),
+    "frequency_unknown": ("Häufigkeit unbekannt: nicht gezählt. Vor dem Termin klären.",
+                          "Frequency unknown: not counted. Clarify before the visit."),
+    "medical_finding": ("Ärztlichen Befund zur Demenz zum Termin mitnehmen.",
+                        "Bring the medical finding on dementia to the visit."),
+}
+DISCLAIMER = ("Schätzung auf Basis Ihrer bestätigten Angaben und der Richtwerte der Einstufungsverordnung. "
+              "Keine Entscheidung: Die Einstufung trifft die Begutachtung bzw. die PVA.",
+              "Estimate based on your confirmed answers and the reference values of the Einstufungsverordnung. "
+              "Not a decision: the assessment and the PVA decide the level.")
+
+
+def _note(question_id: str, kind: NoteKind, lang: str) -> EstimateNote:
+    return EstimateNote(question_id=question_id, kind=kind, text=_TEXT[kind][0 if lang == "de" else 1])
+
+
+def _activities_for(answer: Answer, rule: dict) -> list[str]:
+    if "subtasks" in rule:
+        tasks = answer.facts.tasks or {}
+        picked = [rule["subtasks"][key] for key, ability in tasks.items()
+                  if key in rule["subtasks"] and ability in _HELP]
+        return list(dict.fromkeys(picked))
+    return [rule["activity"]]
+
+
+def estimate(session: SessionSnapshot, rules: dict | None = None) -> Estimate:
+    rules = rules or load_rules()
+    lang = session.lang
+    idx = 0 if lang == "de" else 1
+    acts = rules["activities"]
+    caps = rules.get("group_caps", {})
+    lines: list[EstimateLine] = []
+    notes: list[EstimateNote] = []
+    counted: set[str] = set()
+    group_totals: dict[str, float] = {}
+    questions_counted = 0
+
+    for section in session.sections:
+        for question in section.questions:
+            answer = session.answers.get(question.id)
+            rule = rules["questions"].get(question.id)
+            if answer is None or not answer.confirmed or rule is None:
+                continue
+            facts = answer.facts
+            if rule.get("flag"):
+                if getattr(facts, rule["flag"]) is True:
+                    activity_ids = [rule["activity"]]
+                    notes.append(_note(question.id, "medical_finding", lang))
+                else:
+                    activity_ids = []
+                    if answer.status == "unknown" or getattr(facts, rule["flag"]) is None:
+                        notes.append(_note(question.id, "unknown", lang))
+            elif answer.status == "unknown" or facts.ability in (None, "unknown"):
+                notes.append(_note(question.id, "unknown", lang))
+                continue
+            elif facts.ability not in _HELP:
+                continue
+            elif facts.frequency == "occasional":
+                notes.append(_note(question.id, "occasional", lang))
+                continue
+            elif facts.frequency in (None, "unknown", "not_applicable"):
+                notes.append(_note(question.id, "frequency_unknown", lang))
+                continue
+            elif rule["group"] == "care" and facts.frequency != "daily":
+                notes.append(_note(question.id, "weekly", lang))
+                continue
+            else:
+                activity_ids = _activities_for(answer, rule)
+
+            added = False
+            for activity_id in activity_ids:
+                if activity_id in counted:
+                    continue
+                activity = acts[activity_id]
+                hours = float(activity["hours"])
+                group = activity.get("group")
+                if group in caps:
+                    hours = max(0.0, min(hours, caps[group] - group_totals.get(group, 0.0)))
+                    group_totals[group] = group_totals.get(group, 0.0) + hours
+                counted.add(activity_id)
+                lines.append(EstimateLine(question_id=question.id, activity_id=activity_id,
+                                          label=activity[lang], hours=hours, source=activity["source"]))
+                added = True
+            questions_counted += added
+
+    total = sum(line.hours for line in lines)
+    level = 0
+    for item in rules["levels"]:
+        if total > item["more_than_hours"]:
+            level = item["level"]
+    amount = next((item["amount_eur"] for item in rules["levels"] if item["level"] == level), None)
+    band_rule = next(b for b in rules["bands"] if b["up_to_hours"] is None or total <= b["up_to_hours"])
+    beyond = total > rules["beyond_level_4"]["more_than_hours"]
+    subsidy = level >= rules["subsidy_24h"]["min_level"]
+    return Estimate(
+        total_hours=total,
+        band=Band(id=band_rule["id"], label=band_rule[lang], levels=band_rule["levels"]),
+        official_level=level, amount_eur=amount, beyond_level_4=beyond,
+        beyond_note=rules["beyond_level_4"]["note_" + lang] if beyond else None,
+        subsidy_possible=subsidy,
+        subsidy_text=rules["subsidy_24h"]["conditions_" + lang] if subsidy else None,
+        thresholds=[item["more_than_hours"] for item in rules["levels"]] + [rules["beyond_level_4"]["more_than_hours"]],
+        lines=lines, notes=notes, counted_questions=questions_counted,
+        rules_verified=bool(rules["meta"].get("verified", False)), disclaimer=DISCLAIMER[idx])

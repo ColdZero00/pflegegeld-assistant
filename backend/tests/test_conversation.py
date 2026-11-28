@@ -191,7 +191,7 @@ def test_unknown_stays_unknown_and_review_rejects_late_turn(interview, monkeypat
     monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
         action="unknown", reply="We will record that this is unknown.",
         facts=Facts(unknown_reason="The relative does not observe this activity", source="relative")))
-    for index in range(3):
+    for index in range(len(assessment.SECTIONS[0].questions)):
         response = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
             json={"revision": current["revision"], "command_id": f"unknown-{index}", "text": "I don't know; I only visit during the day."})
         assert response.status_code == 200
@@ -200,7 +200,7 @@ def test_unknown_stays_unknown_and_review_rejects_late_turn(interview, monkeypat
     assert all(value["status"] == "unknown" and value["facts"]["ability"] == "unknown" for value in current["answers"].values())
     monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Review gate bypassed"))
     retry = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
-        json={"revision": current["revision"] - 1, "command_id": "unknown-2", "text": "I don't know; I only visit during the day."})
+        json={"revision": current["revision"] - 1, "command_id": f"unknown-{len(assessment.SECTIONS[0].questions) - 1}", "text": "I don't know; I only visit during the day."})
     assert retry.status_code == 200 and retry.json()["session"]["revision"] == current["revision"]
     late = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
         json={"revision": current["revision"], "command_id": "late", "text": "Continue anyway"})

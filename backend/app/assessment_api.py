@@ -103,6 +103,14 @@ def repeat_section(session_id: str, req: RepeatSectionRequest, token: Token, res
         session_id, token, req.revision, req.command_id, req.section_id, req.question_ids))
 
 
+@router.get("/{session_id}/estimate")
+def estimate(session_id: str, token: Token, response: Response):
+    """Live estimate from confirmed answers only (deterministic rules, no AI)."""
+    from .assessment_rules import estimate as run_estimate
+    response.headers.update(NO_STORE)
+    return _call(response, lambda: run_estimate(assessment.store.get(session_id, token)))
+
+
 @router.get("/{session_id}/report")
 def report(session_id: str, token: Token, response: Response):
     pdf = _call(response, lambda: build_assessment_pdf(assessment.store.get(session_id, token)))

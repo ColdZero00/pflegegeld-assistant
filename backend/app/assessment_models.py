@@ -46,6 +46,9 @@ class Facts(Model):
     aids: str | None = Field(default=None, max_length=1000)
     unknown_reason: str | None = Field(default=None, max_length=1000)
     tasks: dict[str, Ability] | None = None
+    # Only for the "supervision" question: has a doctor diagnosed dementia or a severe
+    # psychological impairment? (EinstV § 1 Abs. 6, +45 h.) Never inferred by the AI.
+    diagnosed_dementia: StrictBool | None = None
 
     @field_validator("tasks")
     @classmethod

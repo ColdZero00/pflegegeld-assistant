@@ -108,7 +108,15 @@ _FOLLOW_UPS = {
     "tasks.get_up_or_transfer": ("Kann die Person ohne Hilfe aufstehen?", "Can the person get up without help?"),
     "tasks.move_around_home": ("Kann sich die Person ohne Hilfe in der Wohnung bewegen?", "Can the person move around the home without help?"),
     "tasks.obtain_necessities": ("Kann die Person notwendige Besorgungen selbst erledigen?", "Can the person obtain essentials themselves?"),
-    "tasks.carry_purchases": ("Kann die Person ihre Einkäufe selbst nach Hause bringen?", "Can the person carry their purchases home themselves?"),
+    "tasks.use_toilet": ("Kann die Person die Toilette ohne Hilfe benutzen?", "Can the person use the toilet without help?"),
+    "tasks.incontinence_care": ("Gibt es eine Inkontinenz, bei der jemand helfen muss?", "Is there incontinence that someone needs to help with?"),
+    "tasks.eat_meal": ("Kann die Person selbstständig essen?", "Can the person eat on their own?"),
+    "tasks.clean_home": ("Kann die Person ihre Wohnung selbst sauber halten?", "Can the person keep their home clean themselves?"),
+    "tasks.laundry": ("Kann die Person ihre Wäsche selbst waschen?", "Can the person do their own laundry?"),
+    "tasks.heating": ("Kann die Person selbst für eine warme Wohnung sorgen?", "Can the person keep the home heated themselves?"),
+    "tasks.go_outside": ("Kann die Person allein außer Haus gehen, zum Beispiel zum Arzt?", "Can the person go out alone, for example to the doctor?"),
+    "tasks.stay_safe_alone": ("Kann die Person sicher allein in der Wohnung bleiben?", "Can the person safely stay alone at home?"),
+    "diagnosed_dementia": ("Hat ein Arzt eine Demenz oder schwere psychische Beeinträchtigung festgestellt?", "Has a doctor diagnosed dementia or a severe psychological impairment?"),
 }
 
 

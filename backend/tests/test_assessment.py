@@ -19,7 +19,8 @@ def independent(question_id, **updates):
     return {"ability": "independent", "physical_help": False, "guidance": False,
             "supervision": False, "frequency": "not_applicable", "reason": "Manages without help",
             "source": "relative", "source_quote": "Fictional observation: manages independently.",
-            "tasks": {key: "independent" for key in QUESTIONS[question_id].subtasks}, **updates}
+            "tasks": {key: "independent" for key in QUESTIONS[question_id].subtasks},
+            **({"diagnosed_dementia": False} if question_id == "supervision" else {}), **updates}
 
 
 def begin(store):
@@ -122,7 +123,7 @@ def test_repeat_selected_questions_clears_only_incorrect_facts_and_uses_question
     snapshot = store.repeat_section(snapshot.id, token, repeat_revision, "repeat-selected",
                                      "personal_care", ["medication", "dressing"])
     assert snapshot.phase == "interview" and snapshot.question_id == "dressing"
-    assert set(snapshot.answers) == {"body_care"}
+    assert set(snapshot.answers) == {"body_care", "toilet"}
     assert snapshot.answers["body_care"].model_dump() == original_body_care
     retry = store.repeat_section(snapshot.id, token, repeat_revision, "repeat-selected",
                                 "personal_care", ["dressing", "medication"])

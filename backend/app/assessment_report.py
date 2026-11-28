@@ -26,7 +26,14 @@ TASK_LABELS = {
     "get_up_or_transfer": ("Aufstehen oder Umsetzen", "Get up or transfer"),
     "move_around_home": ("In der Wohnung bewegen", "Move around the home"),
     "obtain_necessities": ("Notwendiges besorgen", "Obtain necessities"),
-    "carry_purchases": ("Einkäufe transportieren", "Carry purchases"),
+    "use_toilet": ("Toilette benutzen", "Use the toilet"),
+    "incontinence_care": ("Versorgung bei Inkontinenz", "Incontinence care"),
+    "eat_meal": ("Essen", "Eating"),
+    "clean_home": ("Wohnung reinigen", "Clean the home"),
+    "laundry": ("Wäsche", "Laundry"),
+    "heating": ("Heizen", "Heating"),
+    "go_outside": ("Begleitung außer Haus", "Going out with help"),
+    "stay_safe_alone": ("Sicher allein bleiben", "Stay safely alone"),
 }
 VALUES = {
     "independent": ("selbstständig", "independent"),
