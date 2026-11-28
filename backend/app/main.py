@@ -19,7 +19,7 @@ from .synthesis_api import router as synthesis_router
 from .transcription import audio_turns
 from .config import settings
 from .debug_api import router as debug_router
-from .model_switch import router as model_switch_router
+from .model_switch import router as model_switch_router, session_router as session_log_router
 from .debug_log import TimingMiddleware
 from . import speech_cache
 from .conversation import startup_phrases
@@ -77,6 +77,7 @@ app.include_router(transcription_router)
 app.include_router(synthesis_router)
 app.include_router(debug_router)
 app.include_router(model_switch_router)
+app.include_router(session_log_router)
 app.middleware("http")(demo_access_guard)
 
 

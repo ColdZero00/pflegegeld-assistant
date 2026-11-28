@@ -93,3 +93,23 @@ microphone opens and a short pause sends the answer. If nobody speaks for 25 sec
 closes quietly and a tap on it starts again. "Lieber schreiben / Type instead" switches to the keyboard
 for the rest of the conversation (remembered in the browser), and "Lieber sprechen / Speak instead" switches back.
 Without microphone permission the page switches to the keyboard by itself.
+
+
+## gehört interface (design from the team's demo mock-up)
+
+- **Brand:** gehört logo, warm white `#FAF8F5`, navy `#1F2A44`, teal `#3BA99C` (confirmed), coral `#E85D4A`
+  (for the assessor), DM Sans (bundled with `@fontsource/dm-sans`, no request to Google). Styles: `frontend/src/gehoert.css`.
+- **Start screen:** logo, "gehört", a large navy microphone button. Then the chat opens.
+- **Chat** (`Chat.tsx`): the assistant's questions on the left, the person's own words on the right
+  (spoken answers appear as the filtered transcript). A card appears for every answered activity:
+  title, short summary, the person's quote and a status chip (to confirm, confirmed ✓, ⚑ for the
+  assessor for unknown or occasional, or will be repeated).
+- **Confirming:** ✓ Stimmt / ✎ Korrigieren on each card, at any time. At the end of a section the
+  assistant asks to look over the cards, and one button continues: "Alles stimmt – weiter", or "Markierte
+  noch einmal besprechen" when a card is marked ✎ (those questions are asked again).
+- **Summary sheet** (`Summary.tsx`): slides up at the end. Hours only appear here, so the interview never
+  feels like a score. It has the PDF download and "Teilen / per E-Mail senden": phones open the share
+  menu with the PDF attached; otherwise the mail app opens with the summary as text.
+- **Developer page `/dev`** (`DevShell.tsx`): the real app in a phone frame, with foldable panels next to it:
+  model and voice, progress per question, session log with the exact answers (`GET /api/debug/sessions/{id}/log`,
+  needs the session's own token), and timings. On a phone the panels sit below the app.

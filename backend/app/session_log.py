@@ -68,3 +68,18 @@ def forget(session_id: str) -> None:
     with _lock:
         _last_prompt.pop(session_id, None)
         _files.pop(session_id, None)
+
+
+def read(session_id: str) -> list[dict]:
+    """Events of one session (for the developer page). Empty when nothing was written."""
+    path = _files.get(session_id)
+    if not path or not path.exists():
+        return []
+    events = []
+    with _lock, path.open(encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                continue
+    return events

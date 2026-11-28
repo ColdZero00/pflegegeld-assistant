@@ -41,6 +41,8 @@ For the one-server laptop demo, use [the hosting script](../README.md#start-stop
 | `src/WordSubtitles.tsx` | Measured line layout, centered visible prefixes and 120-ms letter-opacity fades. |
 | `src/voiceCopy.ts`, `src/voice.css` | Bilingual copy, summaries, layout, bubble animations and reduced-motion support. |
 | `src/useLocalSpeech.ts` | Local-only fallback playback and the structured form's optional on-device dictation. |
+| `src/Chat.tsx`, `src/Summary.tsx`, `src/gehoert.css` | gehört chat: bubbles, activity cards with ✓/✎, microphone bar, summary sheet with PDF and sharing. |
+| `src/DevShell.tsx`, `src/dev.css` | Developer page `/dev`: app in a phone frame with foldable panels. |
 | `src/Progress.tsx` | User progress bar ("Question 3 of 8") and the developer progress tab. |
 
 The legacy `App.tsx`, `api.ts`, `types.ts` and `useSpeech.ts` remain separate. Changes to legacy `types.ts` mirror `backend/app/schemas.py`, not the current assessment contracts.

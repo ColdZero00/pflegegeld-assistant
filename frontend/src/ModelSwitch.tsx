@@ -17,7 +17,6 @@ export function ModelSwitch() {
   const [state, setState] = useState<ModelState | null>(null);
   const [chat, setChat] = useState(""); const [model, setModel] = useState(""); const [tts, setTts] = useState("");
   const [status, setStatus] = useState("");
-  const [open, setOpen] = useState(true);
 
   const load = (next: ModelState) => { setState(next); setChat(next.chat); setModel(next.model); setTts(next.tts); };
   useEffect(() => {
@@ -34,7 +33,7 @@ export function ModelSwitch() {
     if (!response.ok) { setStatus(`failed (${response.status})`); return; }
     const next: ModelState = await response.json();
     load(next);
-    if (next.assistant_available) { setStatus("applied – next answer uses it"); setOpen(false); }
+    if (next.assistant_available) setStatus("applied – next answer uses it");
     else setStatus("applied, but this chat model is not ready (key or privacy filter missing)");
   };
   const choose = (id: string) => {
@@ -43,13 +42,8 @@ export function ModelSwitch() {
     setModel(id === state.chat ? state.model : models[0] ?? "");
   };
 
-  const summary = `${CHAT_NAMES[state.chat] ?? state.chat} · ${state.model} · ${TTS_NAMES[state.tts] ?? state.tts}`;
-  if (!open) return <div className="dev-box">
-    <button type="button" onClick={() => setOpen(true)} title="Change model or voice">▸ Model: {summary}{state.assistant_available ? "" : " ⚠"}</button>
-  </div>;
   return <div className="model-switch">
-    <button type="button" className="dev-fold" onClick={() => setOpen(false)} aria-label="Fold">▾</button>
-    <b>Model</b>
+    <b>Chat</b>
     <select value={chat} onChange={(event) => choose(event.target.value)} aria-label="Chat provider">
       {state.chat_providers.map((item) => <option key={item.id} value={item.id}>{CHAT_NAMES[item.id] ?? item.id}{item.configured ? "" : " (no key)"}</option>)}
     </select>

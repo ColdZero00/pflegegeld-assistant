@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { AssessmentSession, Language } from "./assessmentTypes";
 
 /** Position in the interview: answered questions, the current one, and the total. */
@@ -19,8 +18,8 @@ export function UserProgress({ session, lang }: { session: AssessmentSession | n
   const label = session.phase === "section_review"
     ? (lang === "de" ? `${done} von ${total} Fragen beantwortet` : `${done} of ${total} questions answered`)
     : (lang === "de" ? `Frage ${current} von ${total}` : `Question ${current} of ${total}`);
-  return <div className="voice-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={label}>
-    <div className="voice-progress-track"><div className="voice-progress-fill" style={{ width: `${(done / total) * 100}%` }} /></div>
+  return <div className="g-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={label}>
+    <div className="g-progress-track"><div className="g-progress-fill" style={{ width: `${(done / total) * 100}%` }} /></div>
     <span>{label}</span>
   </div>;
 }
@@ -29,25 +28,19 @@ const STATUS_MARK: Record<string, string> = { pending_review: "✓", confirmed: 
 
 /** Developer view (/dev): where the interview stands, per question. Foldable. */
 export function DevProgress({ session }: { session: AssessmentSession | null }) {
-  const [open, setOpen] = useState(true);
   const { total, done, questions } = interviewProgress(session);
-  return <div className="dev-box">
-    <button type="button" onClick={() => setOpen(!open)}>{open ? "▾" : "▸"} Progress {session ? `${done}/${total}` : ""}</button>
-    {open && <div className="dev-body">
-      {!session ? <small>No session yet.</small> : <>
-        <div><b>phase</b> {session.phase} · <b>state</b> {session.interview_state} · <b>rev</b> {session.revision}</div>
-        <div><b>about</b> {session.subject ? (session.subject.kind === "self" ? "self" : session.subject.relation ?? "other") : "–"}
-          {" · "}<b>clarification used</b> {session.clarification_used ? "yes" : "no"}</div>
-        <div><b>missing</b> {session.missing_fields.length ? session.missing_fields.join(", ") : "–"}</div>
-        <ol className="dev-questions">{questions.map((question) => {
-          const answer = session.answers[question.id];
-          const active = question.id === session.question_id && session.phase === "interview";
-          return <li key={question.id} className={active ? "active" : ""}>
-            <span>{answer ? STATUS_MARK[answer.status] ?? answer.status : active ? "▶" : "·"}</span> {question.id}
-            {answer && <small> {answer.status}{answer.facts.ability ? ` · ${answer.facts.ability}` : ""}{answer.facts.frequency ? ` · ${answer.facts.frequency}` : ""}</small>}
-          </li>;
-        })}</ol>
-      </>}
-    </div>}
+  if (!session) return <small>No session yet – start the conversation in the phone.</small>;
+  return <div className="dev-progress">
+    <div><b>{done}/{total}</b> answered · <b>phase</b> {session.phase} · <b>state</b> {session.interview_state} · <b>rev</b> {session.revision}</div>
+    <div><b>about</b> {session.subject ? (session.subject.kind === "self" ? "self" : session.subject.relation ?? "other") : "–"}
+      {" · "}<b>clarification used</b> {session.clarification_used ? "yes" : "no"} · <b>missing</b> {session.missing_fields.length ? session.missing_fields.join(", ") : "–"}</div>
+    <ol className="dev-questions">{questions.map((question) => {
+      const answer = session.answers[question.id];
+      const active = question.id === session.question_id && session.phase === "interview";
+      return <li key={question.id} className={active ? "active" : ""}>
+        <span>{answer ? STATUS_MARK[answer.status] ?? answer.status : active ? "▶" : "·"}</span> {question.id}
+        {answer && <small> {answer.status}{answer.facts.ability ? ` · ${answer.facts.ability}` : ""}{answer.facts.frequency ? ` · ${answer.facts.frequency}` : ""}</small>}
+      </li>;
+    })}</ol>
   </div>;
 }

@@ -131,8 +131,12 @@ export async function getAssessmentEstimate(access: SessionAccess): Promise<Care
   return timed<CareEstimate>("estimate", `${base}/${access.id}/estimate`, { headers: accessHeaders(access), cache: "no-store" }, "json");
 }
 
+export async function getAssessmentReport(access: SessionAccess): Promise<Blob> {
+  return timed<Blob>("report", `${base}/${access.id}/report`, { headers: accessHeaders(access), cache: "no-store" }, "blob");
+}
+
 export async function downloadAssessmentReport(access: SessionAccess): Promise<void> {
-  const pdf = await timed<Blob>("report", `${base}/${access.id}/report`, { headers: accessHeaders(access), cache: "no-store" }, "blob");
+  const pdf = await getAssessmentReport(access);
   const url = URL.createObjectURL(pdf);
   const anchor = document.createElement("a");
   anchor.href = url;

@@ -498,11 +498,11 @@ def _parse_proposal(raw: str) -> Proposal:
 _BROWSER_PHRASES = {
     "de": ("Hallo! Geht es um Sie selbst oder um jemanden, den Sie betreuen?",
            "Um wen geht es, zum Beispiel um Ihre Mutter, Ihren Vater oder Ihren Partner?",
-           "Nehmen Sie sich einen Moment, um Ihre Angaben zu prüfen. Markieren Sie die Antworten, die wir wiederholen sollen, oder fahren Sie fort.",
+           "Schauen Sie bitte kurz über die Karten. Tippen Sie auf das Häkchen, wenn alles stimmt, oder auf den Stift, wenn wir etwas noch einmal besprechen sollen.",
            "Ihr Bericht ist bereit."),
     "en": ("Hello! Are we talking about you, or about someone you care for?",
            "Who is it, for example your mother, your father or your partner?",
-           "Let's take a moment to check what we recorded. Select any answers you'd like to repeat, or continue when everything looks right.",
+           "Please take a quick look at the cards. Tap the tick if everything is right, or the pencil if we should talk something through again.",
            "Your report is ready."),
 }
 
