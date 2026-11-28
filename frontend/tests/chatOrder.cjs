@@ -1,0 +1,198 @@
+// Exercise the real AssessmentApp handlers with delayed network/audio, without a browser or logging.
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const ts = require('typescript');
+const source = fs.readFileSync(path.join(__dirname, '../src/AssessmentApp.tsx'), 'utf8');
+const compile = text => ts.transpileModule(text, { compilerOptions: {
+  target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
+} }).outputText;
+const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
+const copyModule = { exports: {} };
+vm.runInNewContext(compile(fs.readFileSync(path.join(__dirname, '../src/voiceCopy.ts'), 'utf8')), {
+  exports: copyModule.exports, module: copyModule,
+});
+const t = copyModule.exports.voiceCopy.en;
+
+function harness({ holdFiller = false } = {}) {
+  let slots = [], cursor = 0, dirty = true, effects = [], tree, timerId = 0, interaction = null;
+  const timers = new Map(), requests = [], speeches = [], listeners = new Map();
+  let recordingComplete, playingFiller;
+  const element = (type, props) => ({ type, props: props ?? {} });
+  const ChatLog = () => null;
+  const same = (a, b) => a && b && a.length === b.length && a.every((item, i) => Object.is(item, b[i]));
+  const react = {
+    useState(initial) {
+      const i = cursor++;
+      if (!slots[i]) slots[i] = { value: typeof initial === 'function' ? initial() : initial };
+      return [slots[i].value, update => {
+        const value = typeof update === 'function' ? update(slots[i].value) : update;
+        if (!Object.is(value, slots[i].value)) { slots[i].value = value; dirty = true; }
+      }];
+    },
+    useRef(value) { const i = cursor++; return slots[i] ??= { current: value }; },
+    useCallback(fn, deps) {
+      const i = cursor++;
+      if (!slots[i] || !same(slots[i].deps, deps)) slots[i] = { deps, fn };
+      return slots[i].fn;
+    },
+    useEffect(fn, deps) {
+      const i = cursor++;
+      if (!slots[i] || !same(slots[i].deps, deps)) {
+        const previous = slots[i]; slots[i] = { deps };
+        effects.push(() => { previous?.cleanup?.(); slots[i].cleanup = fn(); });
+      }
+    },
+  };
+  const session = { id: 'invented-session', lang: 'en', revision: 0, phase: 'awaiting_ready',
+    subject: null, question_id: null, answers: {}, missing_fields: [], interview_state: 'subject',
+    sections: [{ id: 'personal', label: { en: 'Personal care', de: 'Körperpflege' }, questions: [
+      { id: 'dressing', label: { en: 'Dressing', de: 'Anziehen' }, prompt: { en: 'How do you get dressed?', de: 'Wie ziehen Sie sich an?' } },
+      { id: 'body_care', label: { en: 'Washing', de: 'Waschen' }, prompt: { en: 'How do you wash?', de: 'Wie waschen Sie sich?' } },
+    ] }] };
+  class NetworkFailure extends Error { constructor() { super('Synthetic connection failure'); this.stage = 'request'; } }
+  class AssessmentError extends Error {}
+  const api = {
+    AssessmentError, NetworkFailure,
+    async getAssessmentConfig() { return { assistant_available: true, speech_available: true, tts_available: true }; },
+    async startAssessment() { return { session, access_token: 'invented-token' }; },
+    async deleteAssessment() {},
+    sendAudioTurn() { const job = deferred(); requests.push(job); return job.promise; },
+    sendConversationTurn() { const job = deferred(); requests.push(job); return job.promise; },
+  };
+  const speech = {
+    unlock() {},
+    stop() { playingFiller?.resolve(null); playingFiller = null; },
+    speak(text, options) {
+      speeches.push({ text, options }); options.onMode('elevenlabs');
+      if (options.purpose === 'filler' && holdFiller) { playingFiller = deferred(); return playingFiller.promise; }
+      return Promise.resolve('elevenlabs');
+    },
+  };
+  const recorder = { available: true, recording: false, starting: false, error: '',
+    start(callback) { recordingComplete = callback; return Promise.resolve(); }, cancel() {}, finish() {} };
+  class Interaction {
+    constructor() { this.id = '12345678'; interaction = this; }
+    mark() {} end() { if (interaction === this) interaction = null; }
+    playback(mode, purpose) { if (purpose === 'reply') this.end(); }
+  }
+  const exported = {};
+  vm.runInNewContext(compile(source), { exports: exported,
+    require(name) {
+      if (name === 'react') return react;
+      if (name === 'react/jsx-runtime') return { jsx: element, jsxs: element };
+      if (name === './assessmentApi') return api;
+      if (name === './useAssistantSpeech') return { useAssistantSpeech: () => speech };
+      if (name === './useAudioRecorder') return { useAudioRecorder: () => recorder };
+      if (name === './debugLog') return { currentInteraction: () => interaction, Interaction, logEvent() {} };
+      if (name === './failure') return { classifyFailure: () => 'connection', repeatsQuestion: () => true, speakingTip: () => null };
+      if (name === './voiceCopy') return copyModule.exports;
+      if (name === './Chat') return { ChatLog, GehoertLogo() {}, MicGlyph() {}, Wave() {} };
+      if (name === './Summary') return { SummarySheet() {} };
+      if (name === './Progress') return { UserProgress() {} };
+      if (name.endsWith('.css')) return {};
+      throw new Error('Unexpected import: ' + name);
+    },
+    window: { location: { search: '', hash: '', href: 'https://invented.example/' }, history: { replaceState() {} },
+      localStorage: { getItem: () => 'voice', setItem() {} },
+      setTimeout(fn, ms) { const id = ++timerId; timers.set(id, { fn, ms }); return id; },
+      clearTimeout(id) { timers.delete(id); }, setInterval: () => ++timerId, clearInterval() {},
+      addEventListener(name, fn) { listeners.set(name, fn); }, removeEventListener(name) { listeners.delete(name); } },
+    document: { documentElement: {}, hidden: false }, navigator: { language: 'en' },
+    URL, URLSearchParams, AbortController, Blob, Error,
+  });
+  function render() {
+    cursor = 0; effects = []; dirty = false; tree = exported.default({});
+    const run = effects; effects = []; run.forEach(fn => fn());
+  }
+  async function flush() {
+    for (let i = 0; i < 25; i++) { await Promise.resolve(); if (dirty) render(); }
+    assert.equal(dirty, false, 'component settles');
+  }
+  function nodes(node) {
+    if (!node || typeof node !== 'object') return [];
+    if (Array.isArray(node)) return node.flatMap(item => nodes(item));
+    return [node, ...nodes(node.props?.children)];
+  }
+  function click(className) {
+    const button = nodes(tree).find(node => node.type === 'button' && node.props.className?.split(' ').includes(className));
+    assert.ok(button, 'button exists: ' + className); button.props.onClick();
+  }
+  return { requests, speeches, session, api, flush, nodes: () => nodes(tree), click,
+    async start() { render(); click('g-start-button'); await flush(); assert.equal(typeof recordingComplete, 'function'); },
+    async record() { recordingComplete(new Blob(['invented audio'], { type: 'audio/webm' })); await flush(); },
+    async playFiller() {
+      const entry = [...timers].find(([, value]) => value.ms === 2500);
+      assert.ok(entry, 'slow answer schedules a filler'); timers.delete(entry[0]); entry[1].fn(); await flush();
+    },
+    async finishFiller() { playingFiller?.resolve('elevenlabs'); playingFiller = null; await flush(); },
+    get items() { return nodes(tree).find(node => node.type === ChatLog)?.props.items ?? []; },
+    response(text = 'Um, myself.') { return { redacted_text: text,
+      session: { ...session, subject: { kind: 'self' }, revision: 1, phase: 'interview', question_id: 'dressing' },
+      reply: 'How do you get dressed?' }; },
+  };
+}
+
+(async () => {
+  const slow = harness({ holdFiller: true }); await slow.start(); await slow.record();
+  const pending = slow.items.find(item => item.kind === 'say');
+  assert.ok(pending?.pending, 'user message exists as soon as recording ends');
+  await slow.playFiller();
+  const fillerIndex = slow.items.findIndex(item => t.fillers.includes(item.text));
+  assert.ok(slow.items.indexOf(pending) < fillerIndex, 'user position precedes filler');
+  slow.requests[0].resolve(slow.response()); await slow.flush();
+  assert.equal(slow.items.find(item => item.id === pending.id).text, 'Um, myself.');
+  assert.equal(slow.items.find(item => item.id === pending.id).pending, false);
+  assert.ok(!slow.items.some(item => item.text === 'How do you get dressed?'), 'reply waits for filler to finish');
+  await slow.finishFiller();
+  const lines = slow.items.filter(item => item.kind !== 'card').map(item => item.text);
+  assert.ok(lines.indexOf('Um, myself.') < lines.indexOf(t.fillers[0]));
+  assert.ok(lines.indexOf('Um, myself.') < lines.indexOf('How do you get dressed?'));
+  assert.equal(slow.items.filter(item => item.kind === 'say').length, 1, 'no second transcript bubble');
+  // Render the actual ChatLog too: the DOM preserves that same chronological order.
+  const React = require('react'), { renderToStaticMarkup } = require('react-dom/server');
+  const chatExports = {};
+  vm.runInNewContext(compile(fs.readFileSync(path.join(__dirname, '../src/Chat.tsx'), 'utf8')), {
+    exports: chatExports, require(name) { return name === './voiceCopy' ? copyModule.exports : require(name); },
+  });
+  const html = renderToStaticMarkup(React.createElement(chatExports.ChatLog, {
+    items: slow.items, session: slow.response().session, lang: 'en', decisions: {}, onDecide() {},
+    typing: false, speakingId: null, locked: false,
+  }));
+  assert.ok(html.indexOf('Um, myself.') < html.indexOf(t.fillers[0]));
+  assert.ok(html.indexOf('Um, myself.') < html.indexOf('How do you get dressed?'));
+
+  const fast = harness(); await fast.start(); await fast.record();
+  fast.requests[0].resolve(fast.response()); await fast.flush();
+  assert.equal(fast.items.filter(item => item.kind === 'say').length, 1);
+  assert.ok(fast.items.findIndex(item => item.text === 'Um, myself.') < fast.items.findIndex(item => item.text === 'How do you get dressed?'));
+
+  const omitted = harness(); await omitted.start(); await omitted.record();
+  omitted.requests[0].resolve(omitted.response('')); await omitted.flush();
+  assert.equal(omitted.items.find(item => item.kind === 'say').text, t.answerReceived, 'no silent disappearance for a protected opening');
+
+  const failed = harness(); await failed.start(); await failed.record(); await failed.playFiller();
+  failed.requests[0].reject(new failed.api.NetworkFailure()); await failed.flush();
+  const message = failed.items.find(item => item.kind === 'say');
+  assert.equal(message.pending, false); assert.equal(message.failed, true);
+  assert.equal(message.text, t.answerNotProcessed);
+
+  const closed = harness({ holdFiller: true }); await closed.start(); await closed.record(); await closed.playFiller();
+  closed.requests[0].resolve(closed.response()); await closed.flush();
+  closed.click('g-close'); await closed.flush(); await closed.finishFiller();
+  assert.equal(closed.items.length, 0, 'finishing while a filler plays cannot bring old messages back');
+
+  const late = harness(); await late.start(); await late.record();
+  late.click('g-close'); await late.flush(); late.requests[0].resolve(late.response()); await late.flush();
+  assert.equal(late.items.length, 0, 'late responses cannot restore a finished conversation');
+
+  const typed = harness(); await typed.start(); typed.click('g-input-switch'); await typed.flush();
+  typed.nodes().find(node => node.type === 'input').props.onChange({ target: { value: 'I get dressed on my own.' } });
+  await typed.flush(); typed.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
+  await typed.flush(); await typed.playFiller();
+  typed.requests[0].resolve(typed.response()); await typed.flush();
+  assert.equal(typed.items.filter(item => item.kind === 'say').length, 1, 'typed replies are shown once');
+  assert.ok(typed.items.findIndex(item => item.text === 'I get dressed on my own.') < typed.items.findIndex(item => t.fillers.includes(item.text)));
+  console.log('Chat order checks passed: pending voice answers, slow/filler and fast replies, empty display text, failure and session-close races.');
+})().catch(error => { console.error(error); process.exitCode = 1; });

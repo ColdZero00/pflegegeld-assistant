@@ -300,12 +300,12 @@ def test_answer_bank_keeps_its_engine_and_timings_without_retaining_the_answer(r
     assert example.text not in path.read_text(encoding="utf-8")
 
 
-def test_answer_log_is_written_only_when_switched_on_for_tests(ready, monkeypatch, tmp_path):
-    import json
-    monkeypatch.setattr(settings, "session_log", True)
+def test_legacy_answer_log_setting_cannot_enable_content_persistence(ready, monkeypatch, tmp_path):
+    from app.config import Settings
+    monkeypatch.setenv("SESSION_LOG", "true")
+    monkeypatch.setenv("SESSION_LOG_DIR", str(tmp_path / "sessions"))
+    assert "session_log" not in Settings(_env_file=None).model_dump()
     monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="save", facts=Facts(ability="independent")))
     ready("Ich ziehe mich allein an.", "one")
     files = list((tmp_path / "sessions").glob("*.jsonl"))
-    assert len(files) == 1
-    turn = next(json.loads(line) for line in files[0].read_text(encoding="utf-8").splitlines() if '"turn"' in line)
-    assert turn["answer"] == "Ich ziehe mich allein an." and turn["question_id"] == "dressing" and turn["engine"]
+    assert not files

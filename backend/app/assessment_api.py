@@ -63,8 +63,6 @@ def configuration(response: Response):
 @router.post("/start", response_model=StartResponse, status_code=201)
 def start(req: StartRequest, response: Response):
     result = _call(response, lambda: assessment.store.create(req.lang))
-    from . import session_log
-    session_log.write(result.session.id, "start", lang=req.lang, **session_log.model_info())
     return result
 
 
@@ -132,7 +130,4 @@ def finish(session_id: str, token: Token, response: Response):
     audio_turns.delete(session_id)
     from . import speech_cache
     speech_cache.delete_session(session_id)
-    from . import session_log
-    session_log.write(session_id, "end")
-    session_log.forget(session_id)
     return Response(status_code=204, headers=NO_STORE)

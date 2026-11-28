@@ -72,8 +72,10 @@ def test_audio_size_and_header_validation(client, monkeypatch):
     assert send(client, base, headers, command="", data=b"a").status_code == 422
 
 
-@pytest.mark.parametrize("answer,expected_phase", [("About me, please.", "interview"), ("Not yet.", "awaiting_ready")])
-def test_spoken_readiness_is_local_and_recording_is_released(client, monkeypatch, answer, expected_phase):
+@pytest.mark.parametrize("answer,expected_phase", [("About me, please.", "interview"), ("Um, myself.", "interview"), ("Not yet.", "awaiting_ready")])
+@pytest.mark.parametrize("timing_enabled", [False, True])
+def test_spoken_readiness_is_local_and_recording_is_released(client, monkeypatch, answer, expected_phase, timing_enabled):
+    monkeypatch.setattr(settings, "debug_timing", timing_enabled)
     created = client.post("/api/assessment/start", json={"lang": "en", "consent": True}).json()
     base = f"/api/assessment/{created['session']['id']}"
     headers = {"Authorization": f"Bearer {created['access_token']}"}
@@ -90,7 +92,7 @@ def test_spoken_readiness_is_local_and_recording_is_released(client, monkeypatch
     assert result.status_code == 200
     body = result.json()
     assert body["session"]["phase"] == expected_phase and body["session"]["answers"] == {}
-    assert body["redacted_text"] == ""
+    assert body["redacted_text"] == answer
     assert recordings == [bytearray()]
     retry = send(client, base, headers, revision=0, command="readiness-audio")
     assert retry.status_code == 200 and retry.json() == body

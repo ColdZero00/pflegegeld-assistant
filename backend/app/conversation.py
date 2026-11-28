@@ -21,10 +21,10 @@ from pydantic import Field, ValidationError
 from . import assessment, debug_log
 from .assessment_models import Command, Facts, Localized, Model, SessionSnapshot, Subject
 from .config import settings
-from . import chat_providers, fast_path, implications, session_log
+from . import chat_providers, fast_path, implications
 
 from .privacy_guard import PrivacyBlocked, mask_local, sanitize_for_external
-from .subject import RELATIONS, Subject as _SubjectModel, classify as classify_subject, describe, is_self, \
+from .subject import RELATIONS, Subject as _SubjectModel, answer_for_display, classify as classify_subject, describe, is_self, \
     normalize, relations_in, same_person, source_for
 
 
@@ -871,39 +871,14 @@ class Conversation:
         _prepare_speech(response)
 
     def turn(self, session_id: str, token: str, req: TurnRequest, *, spoken: bool = False) -> TurnResponse:
-        """Process an answer in RAM. Only with SESSION_LOG=true (test runs) is it written to logs/sessions."""
+        """Process an answer in RAM; chat display does not depend on diagnostic logging."""
         marker = _engine.set("")
-        before = assessment.store.get(session_id, token) if settings.session_log else None
-        started = time.monotonic()
         try:
             with debug_log.step("conversation_turn"):
-                response = self._turn(session_id, token, req)
-            if before is not None:
-                self._log_turn(session_id, req, before, response, spoken, started)
-            return response
-        except Exception as error:
-            if before is not None:
-                session_log.write(session_id, "turn_failed", question_id=before.question_id, answer=req.text,
-                                  status=getattr(error, "status_code", 500), engine=_engine.get(), **session_log.model_info())
-            raise
+                return self._turn(session_id, token, req)
         finally:
             debug_log.note(engine=_engine.get() or "local_rules")
             _engine.reset(marker)
-
-    @staticmethod
-    def _log_turn(session_id, req, before, response, spoken, started):
-        engine = _engine.get() or "local_rules"
-        info = session_log.model_info()
-        if engine in ("rules", "answer_bank", "fast_model", "implication"):
-            info["model"] = settings.fast_llm_model if engine == "fast_model" else engine
-        after = response.session
-        answer = after.answers.get(before.question_id) if before.question_id else None
-        session_log.write(session_id, "turn", input="voice" if spoken else "text", question_id=before.question_id,
-                          asked=session_log.last_prompt(session_id), answer=req.text, engine=engine, **info,
-                          ms=round((time.monotonic() - started) * 1000), reply=response.reply,
-                          next_question_id=after.question_id, status=answer.status if answer else None,
-                          facts=answer.facts.model_dump(exclude_none=True, exclude={"source_quote"}) if answer else None)
-        session_log.asked(session_id, response.reply)
 
 
 
@@ -924,9 +899,6 @@ class Conversation:
         if settings.warm_replies:
             reply = _join(bridge, reply)
         current = assessment.store.touch(session_id, token, expected_revision=after.revision)
-        session_log.write(session_id, "skip", kind=req.kind, question_id=snapshot.question_id,
-                          asked=session_log.last_prompt(session_id), reply=reply, next_question_id=current.question_id)
-        session_log.asked(session_id, reply)
         return TurnResponse(session=current, reply=reply, redacted_text="", privacy_redacted=False)
 
     def _turn(self, session_id: str, token: str, req: TurnRequest) -> TurnResponse:
@@ -954,13 +926,16 @@ class Conversation:
                 raise assessment.AssessmentError(409, "Stale session revision; refresh before submitting another answer")
             if snapshot.phase == "awaiting_ready" or snapshot.subject_check:
                 # Choosing or confirming who the interview is about is handled
-                # entirely locally. Do not send, echo or retain the user's raw words.
+                # entirely locally. Only safe phrases or a non-identifying summary
+                # are returned for the user's in-memory chat, never persisted.
+                display_text = answer_for_display(req.text, snapshot.lang)
                 if snapshot.phase == "awaiting_ready":
                     snapshot, reply = self._opening(session_id, token, req, snapshot)
                 else:
                     snapshot, reply = self._resolve_subject(session_id, token, req, snapshot)
                 current = assessment.store.touch(session_id, token, expected_revision=snapshot.revision)
-                response = TurnResponse(session=current, reply=reply, redacted_text="", privacy_redacted=False)
+                response = TurnResponse(session=current, reply=reply, redacted_text=display_text,
+                                        privacy_redacted=display_text != req.text.strip())
                 self._remember(cache, req, fingerprint, response)
                 return response
             if not chat_providers.configured():

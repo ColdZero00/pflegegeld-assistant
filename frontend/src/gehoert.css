@@ -48,6 +48,8 @@ body { margin:0; background:var(--g-bg); color:var(--g-ink); font:16px/1.5 "DM S
 .g-msg.ask { align-self:flex-start; background:#fff; border:1px solid #e3e0da; border-bottom-left-radius:6px; }
 .g-msg.ask.speaking { border-color:var(--g-teal); box-shadow:0 0 0 3px #3ba99c1f; }
 .g-msg.say { align-self:flex-end; background:var(--g-teal-bg); border-bottom-right-radius:6px; }
+.g-msg.say.pending { opacity:.72; }
+.g-msg.say.failed { color:#79514b; }
 .g-who { display:block; font-size:.7rem; font-weight:600; color:var(--g-teal-d); margin-bottom:2px; }
 .g-typing { display:flex; gap:5px; padding:14px 16px; }
 .g-typing i { width:7px; height:7px; border-radius:50%; background:#c9ced8; animation:g-dot 1.2s ease-in-out infinite; }
