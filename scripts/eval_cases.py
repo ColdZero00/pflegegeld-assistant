@@ -211,6 +211,9 @@ def main():
                 why = "the local privacy filter is not ready (needed for an external model)"
             print(f"\nThe big model is not available: {why}. Fix .env or use --profile local, then run again.")
             sys.exit(2)
+    # Own timing log: the website server may hold logs/timing.jsonl open (Windows can't rotate it).
+    settings.debug_log_path = f"logs/eval/{stamp}/timing.jsonl"
+    settings.debug_timing_console = False
     # The runner's own answer log (fictional answers) for analysing the run afterwards.
     settings.session_log = True
     settings.session_log_dir = str(ROOT / "logs" / "eval" / stamp)

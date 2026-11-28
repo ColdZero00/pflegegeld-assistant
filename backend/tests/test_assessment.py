@@ -436,3 +436,40 @@ def test_competing_fsm_commands_cannot_consume_both_answers_at_one_revision():
     assert results.count(snapshot.revision + 1) == 1 and results.count(409) == 5
     current = store.get(snapshot.id, token)
     assert current.question_id == "dressing" and current.clarification_used
+
+
+def _clarified(store, token, snapshot, question_id, first, second):
+    prompt = Localized(de="Wie genau?", en="How exactly?")
+    snapshot = store.interview_turn(snapshot.id, token, snapshot.revision, "first", question_id, first, prompt)
+    assert snapshot.clarification_used
+    return store.interview_turn(snapshot.id, token, snapshot.revision, "second", question_id, second, prompt)
+
+
+def test_stated_help_and_frequency_survive_an_unclear_follow_up():
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    after = _clarified(store, token, snapshot, "dressing",
+                       Facts(physical_help=True, source="relative", source_quote="Fictional: my son helps with buttons."),
+                       Facts(frequency="daily"))
+    answer = after.answers["dressing"]
+    assert answer.status == "pending_review" and answer.facts.ability == "partial" and answer.facts.frequency == "daily"
+    assert "clarify at the visit" in answer.facts.reason or "Termin" in answer.facts.reason
+
+
+def test_household_done_by_someone_else_is_kept_when_the_scope_question_stays_open():
+    from app.assessment import _established_help
+    first = Facts(ability="dependent", source="relative", source_quote="Fictional: I do her shopping.")
+    kept = _established_help("shopping", first, Facts(ability="unknown", source="relative"), "en")
+    assert kept.facts.ability == "dependent" and kept.facts.frequency == "weekly" and kept.facts.physical_help
+    gets_lost = Facts(supervision=True, source="relative", reason="Fictional: gets lost.", source_quote="Fictional.")
+    assert _established_help("supervision", gets_lost, Facts(), "de") is None  # dementia finding still open
+    with_finding = gets_lost.model_copy(update={"diagnosed_dementia": False})
+    assert _established_help("supervision", with_finding, Facts(), "de").facts.frequency == "daily"
+
+
+def test_help_without_a_stated_frequency_still_becomes_unknown():
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    after = _clarified(store, token, snapshot, "dressing",
+                       Facts(physical_help=True, source="self", source_quote="Fictional: some help."), Facts())
+    assert after.answers["dressing"].status == "unknown"

@@ -162,7 +162,10 @@ def test_progress_uses_the_prepared_follow_up_and_known_facts_are_filtered_once(
         second = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
                              json={"revision": first["session"]["revision"], "command_id": "b", "text": "Every day."}).json()
         assert second["session"]["question_id"] == "body_care"
-        assert second["session"]["answers"]["dressing"]["status"] == "unknown"
+        # Help + how often were stated: kept (scope noted for the visit), not erased to unknown.
+        dressing = second["session"]["answers"]["dressing"]
+        assert dressing["status"] == "pending_review" and dressing["facts"]["frequency"] == "daily"
+        assert "clarify at the visit" in dressing["facts"]["reason"]
         assert second["reply"].endswith("How do you manage washing and personal hygiene?")
         # The answer once, the model's output once; known facts came from the background pass.
         assert filtered[0] == "Every day." and filtered.count("Every day.") == 1

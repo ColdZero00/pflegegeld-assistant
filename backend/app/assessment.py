@@ -253,6 +253,63 @@ def _answer(question_id: str, facts: Facts) -> Answer:
     return Answer(question_id=question_id, facts=facts, status=status)
 
 
+_HELP_ABILITIES = ("partial", "dependent")
+_SCOPE_NOTE = {"de": "Genauer Umfang der Hilfe nach Rückfrage unklar – beim Termin klären.",
+               "en": "Exact scope of help unclear after one follow-up – clarify at the visit."}
+
+
+def _established_help(question_id: str, previous: Facts | None, combined: Facts, lang: str) -> Answer | None:
+    """Keep help that an earlier answer stated when the follow-up stays unclear.
+
+    Only when the help and how often were both stated (e.g. "my son helps with buttons"
+    + "every day"). Ability becomes the stated one, otherwise partial. Someone else
+    doing household tasks counts as weekly physical help; a stated need for supervision
+    (can't be left alone) is daily by nature. Nothing else is
+    invented: without a stated kind of help or frequency the activity stays unknown.
+    """
+    sources = [facts for facts in (combined, previous) if facts is not None]
+    ability = next((f.ability for f in sources if f.ability in _HELP_ABILITIES), None)
+    flags = {key: next((getattr(f, key) for f in sources if getattr(f, key) is True), None) for key in _HELP_FLAGS}
+    if ability is None and not any(flags.values()):
+        return None
+    data = combined.model_dump(exclude_unset=True)
+    data.pop("unknown_reason", None)
+    data["ability"] = ability or "partial"
+    for key, value in flags.items():
+        if value:
+            data[key] = True
+    household = question_id == "shopping"
+    if not any(data.get(key) is True for key in _HELP_FLAGS):
+        if question_id == "supervision":
+            data["supervision"] = True
+        elif household:
+            data["physical_help"] = True  # someone else does (part of) the household tasks
+        else:
+            return None  # the kind of help was never stated: not invented here
+    for key in _HELP_FLAGS:
+        if data.get(key) is None and previous is not None and getattr(previous, key) is False:
+            data[key] = False
+    if data.get("frequency") in (None, "not_applicable"):
+        data["frequency"] = next((f.frequency for f in sources if f.frequency not in (None, "not_applicable", "unknown")),
+                                 "weekly" if household else "daily" if question_id == "supervision" else None)
+    if data["frequency"] in (None, "unknown"):
+        return None  # how often was never stated: stays unknown, as before
+    note = _SCOPE_NOTE["de" if lang == "de" else "en"]
+    base = next((f.reason for f in sources if f.reason), None) or next((f.source_quote for f in sources if f.source_quote), None)
+    data["reason"] = f"{base} ({note})" if base else note
+    if previous is not None:
+        if data.get("source") in (None, "unknown") and previous.source:
+            data["source"] = previous.source
+        for key in ("source_quote", "diagnosed_dementia"):
+            if data.get(key) is None and getattr(previous, key) is not None:
+                data[key] = getattr(previous, key)
+    try:
+        answer = _answer(question_id, Facts.model_validate(data))
+    except AssessmentError:
+        return None
+    return answer if answer.status == "pending_review" else None
+
+
 class AssessmentStore:
     def __init__(self, ttl_seconds: float = 1800, max_sessions: int = 128,
                  clock: Callable[[], float] = time.monotonic):
@@ -509,6 +566,12 @@ class AssessmentStore:
                 self._advance(session, candidate)
                 return
             if explicit_unknown or session.clarification_prompt is not None:
+                # Help already stated ("I do her shopping", "she gets confused"): an unclear
+                # follow-up about its scope keeps the help, it doesn't erase the activity.
+                kept = None if force_unclear else _established_help(question_id, previous.facts if previous else None, combined, session.lang)
+                if kept is not None:
+                    self._advance(session, kept)
+                    return
                 reason = combined.unknown_reason if explicit_unknown else None
                 if not reason:
                     if explicit_unknown:
