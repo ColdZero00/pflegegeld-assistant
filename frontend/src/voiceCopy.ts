@@ -2,8 +2,7 @@ import type { AssessmentAnswer, Language } from "./assessmentTypes";
 
 export const voiceCopy = {
   de: {
-    name: "Pflegegeld Assistent", start: "Gespräch beginnen", hint: "In Ihrem Tempo. Eine Frage nach der anderen.",
-    privacy: "Mit dem Start stimmen Sie der vorübergehenden Verarbeitung zu. Texte werden vor KI- und Sprachanfragen auf dem Server gefiltert.",
+    name: "Pflegegeld Assistent", start: "Gespräch beginnen",
     greeting: "Hallo, darf ich Ihnen ein paar Fragen stellen?",
     placeholder: "Oder schreiben Sie Ihre Antwort …", send: "Senden", mic: "Antwort aufnehmen", stop: "Aufnahme beenden und senden",
     listening: "Ich höre zu. Tippen Sie zum Beenden, oder machen Sie eine Sprechpause.", thinking: "Einen Moment …", speaking: "Der Assistent spricht",
@@ -49,8 +48,7 @@ export const voiceCopy = {
     sources: { self: "betroffene Person", relative: "Angehörige", caregiver: "Betreuungsperson", unknown: "unbekannt" },
   },
   en: {
-    name: "Pflegegeld Assistant", start: "Start a conversation", hint: "At your pace. One question at a time.",
-    privacy: "Starting agrees to temporary processing. Text is filtered on the server before AI and speech requests.",
+    name: "Pflegegeld Assistant", start: "Start a conversation",
     greeting: "Hello, may I ask you a few questions?",
     placeholder: "Or type your answer …", send: "Send", mic: "Record your answer", stop: "Finish recording and send",
     listening: "I'm listening. Tap to finish, or pause when you're done.", thinking: "One moment …", speaking: "The assistant is speaking",
@@ -116,8 +114,9 @@ export function summarizeAnswer(answer: AssessmentAnswer, lang: Language): strin
   return [
     [f.ability ? t.ability[f.ability] : t.unknown, f.frequency ? t.frequency[f.frequency] : "", f.reason]
       .filter((value, index, values) => value && values.findIndex((item) => item?.trim().toLowerCase() === value.trim().toLowerCase()) === index).join(" · "),
+    // Only the kinds of help that were mentioned; the interview does not ask about each one.
     f.ability === "independent" ? "" : ([["physical_help", t.physical], ["guidance", t.guidance], ["supervision", t.supervision]] as const)
-      .map(([key, label]) => `${label}: ${f[key] == null ? t.unknown : f[key] ? t.yes : t.no}`).join(" · "),
+      .filter(([key]) => f[key] === true).map(([, label]) => label).join(" · "),
     f.ability === "independent" ? "" : Object.entries(f.tasks ?? {}).map(([id, value]) => `${tasks[id]?.[lang === "de" ? 0 : 1] ?? t.unknown}: ${t.ability[value]}`).join(" · "),
     [f.aids, f.notes].filter(Boolean).join(" · "),
     f.source ? `${t.source}: ${t.sources[f.source]}` : "",

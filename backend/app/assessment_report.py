@@ -287,9 +287,9 @@ def build_assessment_pdf(session: SessionSnapshot) -> bytes:
                            [p(t("Art der Hilfe", "Type of help"), cell_bold), p(helps, cell)],
                            [p(t("Häufigkeit", "Frequency"), cell_bold), p(value(facts.frequency), cell)],
                            [p(t("Grund", "Reason"), cell_bold), p(facts.reason or "-", cell)]]
-                if question.subtasks:
-                    steps = "; ".join(f"{TASK_LABELS.get(key, (key, key))[idx]}: {value((facts.tasks or {}).get(key, 'unknown'))}"
-                                      for key in question.subtasks)
+                mentioned = [key for key in question.subtasks if key in (facts.tasks or {})]
+                if mentioned:  # Sub-steps are optional detail; print only those that were discussed.
+                    steps = "; ".join(f"{TASK_LABELS.get(key, (key, key))[idx]}: {value(facts.tasks[key])}" for key in mentioned)
                     details.append([p(t("Einzelschritte", "Steps"), cell_bold), p(steps, cell)])
                 if question.id == "supervision":
                     details.append([p(t("Ärztlicher Befund Demenz", "Medical dementia finding"), cell_bold),

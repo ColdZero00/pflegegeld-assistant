@@ -110,3 +110,15 @@ def test_estimate_endpoint_requires_auth(client=None):
     assert c.get(f"/api/assessment/{sid}/estimate").status_code == 401
     ok = c.get(f"/api/assessment/{sid}/estimate", headers={"Authorization": f"Bearer {created['access_token']}"})
     assert ok.status_code == 200 and ok.json()["total_hours"] == 0 and ok.json()["band"]["id"] == "A"
+
+
+def test_help_without_named_parts_counts_the_main_part_and_asks_for_detail():
+    session = maria()
+    set_facts(session, "shopping", tasks=None)
+    set_facts(session, "meal_prep", tasks={})
+    result = estimate(session)
+    shopping = [l for l in result.lines if l.question_id == "shopping"]
+    meals = [l for l in result.lines if l.question_id == "meal_prep"]
+    assert [l.activity_id for l in shopping] == ["shopping"] and [l.activity_id for l in meals] == ["meal_prep"]
+    assert result.total_hours == 143 - 40 + 10
+    assert {n.question_id for n in result.notes if n.kind == "detail_missing"} == {"shopping", "meal_prep"}

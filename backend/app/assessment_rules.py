@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from .assessment_models import Answer, SessionSnapshot
 from .engine import load_rules
 
-NoteKind = Literal["occasional", "weekly", "unknown", "frequency_unknown", "medical_finding"]
+NoteKind = Literal["occasional", "weekly", "unknown", "frequency_unknown", "medical_finding", "detail_missing"]
 
 
 class EstimateLine(BaseModel):
@@ -68,6 +68,8 @@ _TEXT = {
                 "Unknown: clarify before the visit with someone who knows."),
     "frequency_unknown": ("Häufigkeit unbekannt: nicht gezählt. Vor dem Termin klären.",
                           "Frequency unknown: not counted. Clarify before the visit."),
+    "detail_missing": ("Nicht alle Teilbereiche genannt: nur der Hauptbereich ist gezählt. Beim Termin jeden Bereich beschreiben, bei dem Hilfe nötig ist.",
+                       "Not every part was named: only the main part is counted. At the visit, describe every part that needs help."),
     "medical_finding": ("Ärztlichen Befund zur Demenz zum Termin mitnehmen.",
                         "Bring the medical finding on dementia to the visit."),
 }
@@ -136,6 +138,9 @@ def estimate(session: SessionSnapshot, rules: dict | None = None) -> Estimate:
                 continue
             else:
                 activity_ids = _activities_for(answer, rule)
+                if not activity_ids and rule.get("default"):
+                    activity_ids = [rule["default"]]
+                    notes.append(_note(question.id, "detail_missing", lang))
 
             added = False
             for activity_id in activity_ids:

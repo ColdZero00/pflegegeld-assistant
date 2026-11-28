@@ -58,7 +58,8 @@ def test_backend_readiness_partial_merge_and_unknown_do_not_infer_independence()
                                                             "tasks": {"select_clothes": "partial"}})
     assert snapshot.question_id == "dressing"
     assert snapshot.answers["dressing"].status == "partial"
-    assert "frequency" in snapshot.missing_fields and "tasks.put_on_clothes" in snapshot.missing_fields
+    # Subtasks are optional detail; only what the assessor needs is asked.
+    assert snapshot.missing_fields == ["frequency", "reason", "source", "source_quote"]
     snapshot = answer(store, started.access_token, snapshot, {
         "physical_help": False, "supervision": False, "frequency": "daily",
         "reason": "Reported memory limitation", "source": "relative", "source_quote": "Necessary reminders every day.",
@@ -105,7 +106,7 @@ def test_review_validation_is_atomic_and_explicit_unknown_remains_unknown():
     snapshot = complete_section(store, token, snapshot)
     with pytest.raises(AssessmentError, match="incomplete"):
         store.confirm_section(snapshot.id, token, snapshot.revision, "bad-review", "personal_care", {
-            "body_care": Facts(notes="must not persist"), "medication": Facts(reason=None)})
+            "body_care": Facts(notes="must not persist"), "medication": Facts(source_quote="")})
     unchanged = store.get(snapshot.id, token)
     assert unchanged.revision == snapshot.revision
     assert unchanged.answers["body_care"].facts.notes is None

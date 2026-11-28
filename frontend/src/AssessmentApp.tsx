@@ -255,12 +255,10 @@ export default function AssessmentApp() {
     {!started ? <section className="voice-welcome">
       <p className="voice-brand">{t.name}</p>
       <button className="voice-start" onClick={() => void start()} disabled={busy}><MicIcon /><span>{busy ? t.thinking : t.start}</span></button>
-      <p className="voice-welcome-hint">{t.hint}</p><p className="voice-privacy">{t.privacy}</p>
       {error && <p className="voice-error" role="alert">{error} <a href={`?demo=forms&lang=${lang}${window.location.hash}`}>{t.form}</a></p>}
     </section> : <>
       {!reviewOpen && <button className="voice-close" onClick={() => void finish()} aria-label={t.close} title={t.close}>×</button>}
       <section className="voice-stage" aria-label={reading ? t.speaking : t.name}>
-        <div className={`voice-pulse ${reading ? "talking" : ""} ${recorder.recording ? "listening" : ""}`} aria-hidden="true"><i /><i /><i /><i /><i /></div>
         <WordSubtitles text={line} progress={caption} />
         {retry && answeringPhase && <div className="voice-retry">
           <p className="voice-retry-question">{retry.question}</p>

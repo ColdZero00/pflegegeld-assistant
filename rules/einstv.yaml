@@ -32,7 +32,9 @@ group_caps:
 
 # How the 8 interview questions map to activities (backend/app/assessment_rules.py).
 #   activity : the whole question counts as one activity
-#   subtasks : each sub-step that needs help counts its activity (each activity once)
+#   subtasks : each sub-step that needs help counts its activity (each activity once);
+#              if help is reported but no sub-step was named, `default` counts and a note
+#              asks to describe every part at the visit (sub-steps are optional in the interview)
 #   flag     : a yes/no fact (diagnosed_dementia) adds a fixed supplement
 #   group    : "care" activities need help DAILY (daily official values);
 #              "household" activities count when help is needed daily or weekly.
@@ -40,10 +42,10 @@ questions:
   dressing:      {group: care, activity: dressing}
   body_care:     {group: care, activity: body_care}
   medication:    {group: care, activity: medication}
-  toilet:        {group: care, subtasks: {use_toilet: toilet, incontinence_care: incontinence}}
-  meal_prep:     {group: care, subtasks: {prepare_meal: meal_prep, use_kitchen_safely: meal_prep, eat_meal: eating}}
+  toilet:        {group: care, default: toilet, subtasks: {use_toilet: toilet, incontinence_care: incontinence}}
+  meal_prep:     {group: care, default: meal_prep, subtasks: {prepare_meal: meal_prep, use_kitchen_safely: meal_prep, eat_meal: eating}}
   moving_inside: {group: care, activity: moving_inside}
-  shopping:      {group: household, subtasks: {obtain_necessities: shopping, clean_home: cleaning, laundry: laundry, heating: heating, go_outside: mobility_outside}}
+  shopping:      {group: household, default: shopping, subtasks: {obtain_necessities: shopping, clean_home: cleaning, laundry: laundry, heating: heating, go_outside: mobility_outside}}
   supervision:   {group: supplement, flag: diagnosed_dementia, activity: dementia_supplement}
 
 # Official levels (more than X hours per month). Levels 5-7 need extra conditions.

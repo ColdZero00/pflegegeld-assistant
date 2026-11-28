@@ -55,6 +55,7 @@ The maximum is 268 h, so every band is reachable. Monthly hours = daily value x 
 | Household (question 7) with daily or weekly help | 10 h per sub-step that needs help | counted |
 | Unknown | 0 | note "clarify before the visit" |
 | Medical dementia finding = yes | +45 h | counted + note "bring the medical finding" |
+| Help reported for toilet, meals or household but no part named | the main part only (toilet 30 h / cooking 30 h / errands 10 h) | note "describe every part at the visit" |
 
 There are three reasons behind these rules:
 - **No partial-help rule.** The EinstV has no partial-help rule, so the full fixed value applies when help is needed regularly. The assessor can still judge a case differently.

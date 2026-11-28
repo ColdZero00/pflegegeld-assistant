@@ -28,57 +28,60 @@ def _question(identifier, de, en, prompt_de, prompt_en, guidance_de, guidance_en
                     guidance={"de": guidance_de, "en": guidance_en}, subtasks=tasks)
 
 
+# Prompts address the person receiving care directly ("you" / "Sie"); a relative
+# can still answer, and the conversation then records them as the source.
+# Guidance is background for the model's interpretation, not a list of questions.
 SECTIONS = [
     Section(id="personal_care", title={"de": "Persönliche Pflege", "en": "Personal care"}, questions=[
         _question("dressing", "An- und Auskleiden", "Dressing",
-                  "Wie klappt das Anziehen bei der Person?",
-                  "How does getting dressed go for the person?",
-                  "Fragen Sie nach Kleidungsauswahl, An- und Ausziehen, körperlicher Hilfe und nötigen Erinnerungen. Klären Sie Häufigkeit und Grund; die übliche Aufgabenteilung belegt keinen Hilfebedarf.",
-                  "Ask about choosing clothes, putting them on and taking them off, physical help and necessary reminders. Clarify frequency and why help is necessary; usual task sharing does not establish a care need.",
+                  "Wie klappt das An- und Ausziehen bei Ihnen?",
+                  "How do you manage getting dressed and undressed?",
+                  "Umfasst Kleidung auswählen, anziehen und ausziehen. Hilfe kann körperlich sein, aus Erinnerungen oder Anleitung bestehen oder Aufsicht sein. Die übliche Aufgabenteilung belegt keinen Hilfebedarf.",
+                  "Covers choosing clothes, putting them on and taking them off. Help may be physical, reminders or guidance, or supervision. Usual task sharing does not establish a care need.",
                   ["select_clothes", "put_on_clothes", "remove_clothes"]),
         _question("body_care", "Körperpflege", "Personal hygiene",
-                  "Wie kommt die Person beim Waschen zurecht?",
-                  "How does the person manage with washing?",
-                  "Unterscheiden Sie Waschen, Zähne oder Prothesen und Duschen oder Baden. Fragen Sie nach Hilfsmitteln, Anleitung, Aufsicht, Häufigkeit und Grund. Niemand soll Fähigkeiten vorführen.",
-                  "Distinguish washing, teeth or dentures, and showering or bathing. Ask about aids, guidance, supervision, frequency and reason. Do not ask anyone to demonstrate abilities.",
+                  "Wie kommen Sie beim Waschen und bei der Körperpflege zurecht?",
+                  "How do you manage washing and personal hygiene?",
+                  "Umfasst Waschen, Zähne oder Prothesen und Duschen oder Baden, auch mit Hilfsmitteln. Niemand soll Fähigkeiten vorführen.",
+                  "Covers washing, teeth or dentures, and showering or bathing, including aids. Do not ask anyone to demonstrate abilities.",
                   ["washing", "teeth_or_dentures", "shower_or_bath"]),
         _question("medication", "Medikamente", "Medication",
-                  "Wie kommt die Person mit der Einnahme ihrer Medikamente zurecht?",
-                  "How does the person manage taking their medication?",
-                  "Klären Sie Organisation, Einnahme, notwendige Erinnerungen und Aufsicht. Keine Medikamentenänderung empfehlen. Falls keine Medikamente nötig sind, dies ausdrücklich als Grund dokumentieren.",
-                  "Clarify organisation, taking medication, necessary reminders and supervision. Do not recommend medication changes. If no medication is needed, explicitly document this as the reason.",
+                  "Wie kommen Sie mit Ihren Medikamenten zurecht?",
+                  "How do you manage taking your medication?",
+                  "Umfasst Vorbereiten und Einnehmen sowie nötige Erinnerungen und Aufsicht. Keine Medikamentenänderung empfehlen. Falls keine Medikamente nötig sind, gilt das als selbstständig mit diesem Grund.",
+                  "Covers organising and taking medication, plus necessary reminders and supervision. Do not recommend medication changes. If no medication is needed, record independent with that as the reason.",
                   ["organise_medication", "take_medication"]),
         _question("toilet", "Toilette und Inkontinenz", "Toilet and incontinence",
-                  "Wie klappt der Toilettengang bei der Person?",
-                  "How does using the toilet go for the person?",
-                  "Klären Sie Hilfe beim Toilettengang (Hinsetzen, Aufstehen, Kleidung, Reinigung) und ob eine Inkontinenz versorgt werden muss. Gibt es keine Inkontinenz, gilt die Versorgung als selbstständig. Häufigkeit und Grund erfragen; sachlich und respektvoll bleiben.",
-                  "Clarify help with using the toilet (sitting down, getting up, clothing, cleaning) and whether incontinence needs care. If there is no incontinence, record that part as independent. Ask about frequency and reason; stay factual and respectful.",
+                  "Wie klappt der Toilettengang bei Ihnen?",
+                  "How do you manage using the toilet?",
+                  "Umfasst den Toilettengang (Hinsetzen, Aufstehen, Kleidung, Reinigung) und die Versorgung bei Inkontinenz; beide Teile zählen getrennt. Ohne Inkontinenz gilt dieser Teil als selbstständig. Sachlich und respektvoll bleiben.",
+                  "Covers using the toilet (sitting down, getting up, clothing, cleaning) and incontinence care; both parts count separately. Without incontinence that part is independent. Stay factual and respectful.",
                   ["use_toilet", "incontinence_care"]),
     ]),
     Section(id="everyday_support", title={"de": "Unterstützung im Alltag", "en": "Everyday support"}, questions=[
         _question("meal_prep", "Mahlzeiten zubereiten und essen", "Preparing and eating meals",
-                  "Wie klappt das Zubereiten und Essen einer einfachen Mahlzeit?",
-                  "How do preparing and eating a simple meal go?",
-                  "Klären Sie einzelne Arbeitsschritte, sicheren Umgang mit Küchengeräten und ob beim Essen selbst Hilfe nötig ist (Schneiden, Anreichen, Erinnern). Unterscheiden Sie notwendige Hilfe von der üblichen Aufgabenverteilung. Teilhilfe nicht als vollständige Übernahme einstufen.",
-                  "Clarify individual preparation steps, safe use of kitchen equipment and whether eating itself needs help (cutting, feeding, reminders). Distinguish necessary help from usual task sharing. Do not describe partial help as complete dependence.",
+                  "Wie klappt es, sich eine einfache Mahlzeit zuzubereiten und zu essen?",
+                  "How do you manage preparing and eating a simple meal?",
+                  "Umfasst die Arbeitsschritte, den sicheren Umgang mit Küchengeräten und das Essen selbst (Schneiden, Anreichen, Erinnern); Zubereiten und Essen zählen getrennt. Notwendige Hilfe von der üblichen Aufgabenverteilung unterscheiden. Teilhilfe nicht als vollständige Übernahme einstufen.",
+                  "Covers the preparation steps, safe use of kitchen equipment and eating itself (cutting, feeding, reminders); preparing and eating count separately. Distinguish necessary help from usual task sharing. Do not describe partial help as complete dependence.",
                   ["prepare_meal", "use_kitchen_safely", "eat_meal"]),
         _question("moving_inside", "Bewegung in der Wohnung", "Moving around the home",
-                  "Wie bewegt sich die Person in der Wohnung?",
-                  "How does the person get around at home?",
-                  "Fragen Sie nach Aufstehen, Umsetzen, Gehen, Hilfsmitteln und nötiger Begleitung. Unbekannte Nachtbedürfnisse ausdrücklich als unbekannt erfassen. Keine Gehversuche verlangen.",
-                  "Ask about getting up, transfers, walking, aids and necessary assistance. Explicitly record unknown night needs as unknown. Do not ask the person to attempt walking.",
+                  "Wie bewegen Sie sich in Ihrer Wohnung?",
+                  "How do you get around at home?",
+                  "Umfasst Aufstehen, Umsetzen, Gehen, Hilfsmittel und nötige Begleitung. Keine Gehversuche verlangen.",
+                  "Covers getting up, transfers, walking, aids and necessary assistance. Do not ask anyone to attempt walking.",
                   ["get_up_or_transfer", "move_around_home"]),
         _question("shopping", "Haushalt und Besorgungen", "Household and errands",
-                  "Wie kommt die Person im Haushalt zurecht, zum Beispiel beim Einkaufen oder Putzen?",
-                  "How does the person manage the household, for example shopping or cleaning?",
-                  "Gehen Sie die fünf Bereiche durch: Besorgungen (Lebensmittel, Medikamente), Wohnung reinigen, Wäsche, Heizen und Begleitung außer Haus (z. B. Arztbesuche). Mehrere Bereiche dürfen in einer Antwort genannt werden. Dass Angehörige etwas übernehmen, beweist allein keinen behinderungsbedingten Bedarf; fragen Sie nach dem Grund.",
-                  "Cover the five areas: errands (food, medication), cleaning the home, laundry, heating and going out with someone (e.g. doctor visits). Several areas may be answered at once. A relative doing something alone does not establish a disability-related need; ask why.",
+                  "Wie kommen Sie im Haushalt zurecht, zum Beispiel beim Einkaufen, Putzen oder bei der Wäsche?",
+                  "How do you manage the household, for example shopping, cleaning or laundry?",
+                  "Umfasst fünf Bereiche, die einzeln zählen: Besorgungen (Lebensmittel, Medikamente), Wohnung reinigen, Wäsche, Heizen und Begleitung außer Haus (z. B. Arzt). Jeden genannten Bereich als Teilschritt erfassen. Dass Angehörige etwas übernehmen, beweist allein keinen behinderungsbedingten Bedarf.",
+                  "Covers five areas that count separately: errands (food, medication), cleaning the home, laundry, heating and going out with someone (e.g. the doctor). Record each area mentioned as a subtask. A relative doing something alone does not establish a disability-related need.",
                   ["obtain_necessities", "clean_home", "laundry", "heating", "go_outside"]),
         _question("supervision", "Aufsicht und Orientierung", "Supervision and orientation",
-                  "Kann die Person sicher allein bleiben, oder muss jemand in der Nähe sein?",
-                  "Can the person safely stay alone, or does someone need to be nearby?",
-                  "Klären Sie, ob Aufsicht oder Anleitung nötig ist (Orientierung, Weglaufen, Gefahren wie Herd oder Stürze) und ob eine Demenz oder schwere psychische Beeinträchtigung ärztlich festgestellt wurde (ja/nein). Keine Diagnose vermuten oder stellen; ohne ärztliche Feststellung 'nein' oder unbekannt erfassen.",
-                  "Clarify whether supervision or guidance is needed (orientation, wandering, dangers such as the stove or falls) and whether a doctor has diagnosed dementia or a severe psychological impairment (yes/no). Never guess or make a diagnosis; without a medical finding record no or unknown.",
+                  "Können Sie sicher allein in der Wohnung bleiben, oder sollte jemand in der Nähe sein?",
+                  "Can you safely stay alone at home, or should someone be nearby?",
+                  "Umfasst nötige Aufsicht oder Anleitung (Orientierung, Weglaufen, Gefahren wie Herd oder Stürze) und ob ein Arzt eine Demenz oder schwere psychische Beeinträchtigung festgestellt hat (ja/nein). Nie eine Diagnose vermuten oder stellen; ohne ärztliche Feststellung nein oder unbekannt.",
+                  "Covers necessary supervision or guidance (orientation, wandering, dangers such as the stove or falls) and whether a doctor has diagnosed dementia or a severe psychological impairment (yes/no). Never guess or make a diagnosis; without a medical finding, no or unknown.",
                   ["stay_safe_alone"]),
     ]),
 ]
@@ -135,35 +138,70 @@ def _merge(previous: Facts | None, proposed: Facts) -> Facts:
     return Facts.model_validate({**data, **update})
 
 
+_HELP_FLAGS = ("physical_help", "guidance", "supervision")
+
+
+def _implied(facts: Facts) -> Facts:
+    """Fill in what an answer already states, so the interview never asks it again.
+
+    "No help is needed" means independent, with no kind of help and no frequency.
+    Nothing is inferred from silence: a flag stays unknown unless the answer
+    rules it out.
+    """
+    data = facts.model_dump(exclude_unset=True)
+    flags = [data.get(key) for key in _HELP_FLAGS]
+    if data.get("ability") is None and not any(flag is True for flag in flags) and (
+            all(flag is False for flag in flags) or data.get("frequency") == "not_applicable"):
+        data["ability"] = "independent"
+    if data.get("ability") == "independent":
+        for key in _HELP_FLAGS:
+            if data.get(key) is None:
+                data[key] = False
+        if data.get("frequency") is None:
+            data["frequency"] = "not_applicable"
+    return Facts.model_validate(data)
+
+
 def missing_fields(question_id: str, facts: Facts) -> list[str]:
+    """Only what the assessor needs, in the order the interview should ask it.
+
+    Subtasks, aids and notes are optional detail. `help_type` means at least one
+    kind of help (physical, guidance, supervision) has been named.
+    """
     question = QUESTIONS[question_id]
     invalid_tasks = set(facts.tasks or {}) - set(question.subtasks)
     if invalid_tasks:
         raise AssessmentError(422, "Unknown subtask identifier for this question")
     if facts.ability == "unknown":
         return [key for key in ("unknown_reason", "source") if not getattr(facts, key)]
-    required = ["ability", "physical_help", "guidance", "supervision", "frequency", "reason", "source", "source_quote"]
-    missing = [key for key in required if getattr(facts, key) is None or getattr(facts, key) == ""]
-    missing.extend(f"tasks.{key}" for key in question.subtasks if key not in (facts.tasks or {}))
-    if question_id == "supervision" and facts.diagnosed_dementia is None:
-        missing.append("diagnosed_dementia")
+    missing = [] if facts.ability else ["ability"]
     if facts.ability == "independent":
-        if any(getattr(facts, key) is True for key in ("physical_help", "guidance", "supervision")):
+        if any(getattr(facts, key) is True for key in _HELP_FLAGS):
             raise AssessmentError(422, "Independent ability conflicts with necessary assistance; clarify the answer")
         if facts.frequency not in (None, "not_applicable"):
             raise AssessmentError(422, "Independent ability requires not_applicable frequency")
         if any(value != "independent" for value in (facts.tasks or {}).values()):
             raise AssessmentError(422, "Independent ability conflicts with reported subtask limitations")
     elif facts.ability in {"partial", "dependent"}:
-        flags = [facts.physical_help, facts.guidance, facts.supervision]
+        flags = [getattr(facts, key) for key in _HELP_FLAGS]
         if all(flag is False for flag in flags):
             raise AssessmentError(422, "Assistance is reported but no type of assistance is identified")
         if facts.frequency == "not_applicable":
             raise AssessmentError(422, "Reported assistance requires a frequency or explicit unknown")
+        if not any(flag is True for flag in flags):
+            missing.append("help_type")
+        if facts.frequency is None:
+            missing.append("frequency")
+        if not facts.reason:
+            missing.append("reason")
+    if question_id == "supervision" and facts.diagnosed_dementia is None:
+        missing.append("diagnosed_dementia")
+    missing.extend(key for key in ("source", "source_quote") if not getattr(facts, key))
     return missing
 
 
 def _answer(question_id: str, facts: Facts) -> Answer:
+    facts = _implied(facts)
     missing = missing_fields(question_id, facts)
     status = "partial" if missing else "unknown" if facts.ability == "unknown" else "pending_review"
     return Answer(question_id=question_id, facts=facts, status=status)
