@@ -90,6 +90,9 @@ class _Session:
     phase: str = "awaiting_ready"
     section_index: int = 0
     question_index: int = 0
+    # None is the ordinary interview. A list contains the remaining selected
+    # questions (including the active one) during a section correction pass.
+    repeat_question_indices: list[int] | None = None
     answers: dict[str, Answer] = field(default_factory=dict)
     commands: OrderedDict[str, str] = field(default_factory=OrderedDict)
 
@@ -265,6 +268,14 @@ class AssessmentStore:
         session.answers[answer.question_id] = answer
         if answer.status == "partial":
             return
+        if session.repeat_question_indices is not None:
+            session.repeat_question_indices.pop(0)
+            if session.repeat_question_indices:
+                session.question_index = session.repeat_question_indices[0]
+            else:
+                session.repeat_question_indices = None
+                session.phase = "section_review"
+            return
         section = SECTIONS[session.section_index]
         if session.question_index == len(section.questions) - 1:
             session.phase = "section_review"
@@ -332,6 +343,35 @@ class AssessmentStore:
         return self._mutate(session_id, token, revision, command_id, "confirm-section",
                             {"section_id": section_id, "corrections": {
                                 key: value.model_dump(exclude_unset=True) for key, value in proposals.items()}}, action)
+
+
+    def repeat_section(self, session_id: str, token: str, revision: int, command_id: str,
+                       section_id: str, question_ids: list[str]) -> SessionSnapshot:
+        if (not isinstance(question_ids, list) or not 1 <= len(question_ids) <= 6
+                or any(not isinstance(identifier, str) or not 1 <= len(identifier) <= 64
+                       for identifier in question_ids)
+                or len(set(question_ids)) != len(question_ids)):
+            raise AssessmentError(422, "Select one or more distinct questions to repeat")
+        requested = set(question_ids)
+
+        def action(session):
+            if session.phase != "section_review" or SECTIONS[session.section_index].id != section_id:
+                raise AssessmentError(409, "This section is not awaiting review")
+            section = SECTIONS[session.section_index]
+            allowed = {question.id for question in section.questions}
+            if requested - allowed:
+                raise AssessmentError(422, "Repeated questions must belong to the section under review")
+            indices = [index for index, question in enumerate(section.questions) if question.id in requested]
+            # Removing the old facts prevents their accidental merger with the
+            # replacement answer or their use in subsequent AI context/PDFs.
+            for identifier in requested:
+                session.answers.pop(identifier, None)
+            session.repeat_question_indices = indices
+            session.question_index = indices[0]
+            session.phase = "interview"
+
+        return self._mutate(session_id, token, revision, command_id, "repeat-section",
+                            {"section_id": section_id, "question_ids": sorted(requested)}, action)
 
 
 store = AssessmentStore(ttl_seconds=settings.assessment_ttl_seconds,

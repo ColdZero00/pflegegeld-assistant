@@ -6,7 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from . import assessment
 from .assessment_models import (AnswerRequest, AssessmentConfig, Command, ConfirmSectionRequest,
-                                SessionSnapshot, StartRequest, StartResponse, UnknownRequest)
+                                RepeatSectionRequest, SessionSnapshot, StartRequest, StartResponse, UnknownRequest)
 from .assessment_report import build_assessment_pdf
 from .config import settings
 from .privacy_guard import filter_configured
@@ -73,6 +73,12 @@ def unknown(session_id: str, req: UnknownRequest, token: Token, response: Respon
 def confirm_section(session_id: str, req: ConfirmSectionRequest, token: Token, response: Response):
     return _call(response, lambda: assessment.store.confirm_section(
         session_id, token, req.revision, req.command_id, req.section_id, req.corrections))
+
+
+@router.post("/{session_id}/repeat-section", response_model=SessionSnapshot)
+def repeat_section(session_id: str, req: RepeatSectionRequest, token: Token, response: Response):
+    return _call(response, lambda: assessment.store.repeat_section(
+        session_id, token, req.revision, req.command_id, req.section_id, req.question_ids))
 
 
 @router.get("/{session_id}/report")

@@ -52,6 +52,8 @@ export const markAssessmentUnknown = (access: SessionAccess, revision: number, q
   command(access, "unknown", revision, { question_id, reason, source });
 export const confirmAssessmentSection = (access: SessionAccess, revision: number, section_id: string, corrections: Record<string, Facts>) =>
   command(access, "confirm-section", revision, { section_id, corrections });
+export const repeatAssessmentSection = (access: SessionAccess, revision: number, section_id: string, question_ids: string[]) =>
+  command(access, "repeat-section", revision, { section_id, question_ids });
 
 export async function deleteAssessment(access: SessionAccess, keepalive = false): Promise<void> {
   await checked(await fetch(`${base}/${access.id}`, { method: "DELETE", headers: accessHeaders(access), keepalive }));

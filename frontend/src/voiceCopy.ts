@@ -1,0 +1,69 @@
+import type { AssessmentAnswer, Language } from "./assessmentTypes";
+
+export const voiceCopy = {
+  de: {
+    name: "Pflegegeld Assistent", start: "Gespräch beginnen", hint: "In Ihrem Tempo. Eine Frage nach der anderen.",
+    privacy: "Fiktive Angaben verwenden. Mit dem Start stimmen Sie der vorübergehenden Verarbeitung und lokal gefilterten KI-Anfragen zu.",
+    greeting: "Hallo, schön, dass Sie da sind. Wir halten gemeinsam fest, welche Unterstützung im Alltag benötigt wird. Nach jedem Abschnitt prüfen Sie die Angaben. Beschreiben Sie bitte nur einen erfundenen Fall und nennen Sie keine Namen. Beginnen wir.",
+    placeholder: "Oder schreiben Sie Ihre Antwort …", send: "Senden", mic: "Antwort aufnehmen", stop: "Aufnahme beenden und senden",
+    listening: "Ich höre zu. Tippen Sie zum Beenden, oder machen Sie eine Sprechpause.", thinking: "Einen Moment …", speaking: "Der Assistent spricht",
+    localUnavailable: "Lokale Spracherkennung nicht verfügbar. Bitte schreiben Sie Ihre Antwort.", voiceUnavailable: "Eine lokale Stimme ist nicht verfügbar. Die Worte erscheinen als Text.",
+    reviewIntro: "Nehmen Sie sich einen Moment, um Ihre Angaben zu prüfen. Markieren Sie die Antworten, die wir wiederholen sollen, oder fahren Sie fort.",
+    review: "Stimmt das so?", reviewHint: "Markieren Sie, was wir noch einmal besprechen sollen.", continue: "Weiter", repeat: "Diese Schritte wiederholen",
+    complete: "Vielen Dank. Beide Abschnitte sind bestätigt. Ihr Bericht steht jetzt zum Herunterladen bereit.",
+    done: "Ihr Bericht ist bereit.", download: "PDF herunterladen", finish: "Beenden", close: "Gespräch beenden",
+    expired: "Die Sitzung ist abgelaufen. Bitte beginnen Sie erneut.", unavailable: "Der Assistent ist noch nicht eingerichtet. Bis dahin können Sie das Formular nutzen.",
+    generic: "Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.",
+    blocked: "Bitte antworten Sie erneut, ohne persönliche Kennzeichen. Die Antwort wurde nicht an den KI-Dienst gesendet.",
+    filterUnavailable: "Der lokale Datenschutzfilter ist nicht verfügbar. Ihre Antwort wurde nicht an den KI-Dienst gesendet. Bitte versuchen Sie es später erneut.",
+    stale: "Die Angaben haben sich geändert. Wir setzen bei der aktuellen Frage fort.", form: "Formular verwenden", unknown: "Unbekannt", source: "Quelle",
+    ability: { independent: "Selbstständig", partial: "Teilweise Unterstützung", dependent: "Vollständige Unterstützung", unknown: "Unbekannt" },
+    frequency: { daily: "Täglich", weekly: "Wöchentlich", occasional: "Gelegentlich", not_applicable: "Keine Unterstützung nötig", unknown: "Häufigkeit unbekannt" },
+    physical: "Körperliche Hilfe", guidance: "Erinnerung / Anleitung", supervision: "Aufsicht", yes: "ja", no: "nein",
+    sources: { self: "betroffene Person", relative: "Angehörige", caregiver: "Betreuungsperson", unknown: "unbekannt" },
+  },
+  en: {
+    name: "Pflegegeld Assistant", start: "Start a conversation", hint: "At your pace. One question at a time.",
+    privacy: "Use fictional information. Starting agrees to temporary processing and locally filtered AI requests.",
+    greeting: "Hello, it's good to have you here. Together, we'll document the support needed in everyday life. After each section, you'll check what we recorded. Please use a fictional case and leave out names. Let's begin.",
+    placeholder: "Or type your answer …", send: "Send", mic: "Record your answer", stop: "Finish recording and send",
+    listening: "I'm listening. Tap to finish, or pause when you're done.", thinking: "One moment …", speaking: "The assistant is speaking",
+    localUnavailable: "On-device speech recognition is unavailable. Please type your answer.", voiceUnavailable: "A local voice is unavailable. The words will appear as text.",
+    reviewIntro: "Let's take a moment to check what we recorded. Select any answers you'd like to repeat, or continue when everything looks right.",
+    review: "Does this look right?", reviewHint: "Select anything we should talk through again.", continue: "Continue", repeat: "Repeat these steps",
+    complete: "Thank you. Both sections are confirmed. Your report is ready to download.",
+    done: "Your report is ready.", download: "Download PDF", finish: "Finish", close: "End conversation",
+    expired: "This session has expired. Please start again.", unavailable: "The assistant isn't configured yet. You can use the form in the meantime.",
+    generic: "That didn't work. Please try again.",
+    blocked: "Please answer again without personal identifiers. This answer was not sent to the AI service.",
+    filterUnavailable: "The local privacy filter is unavailable. Your answer was not sent to the AI service. Please try again later.",
+    stale: "The observations have changed. We'll return to the current question.", form: "Use the form", unknown: "Unknown", source: "Source",
+    ability: { independent: "Independent", partial: "Some assistance", dependent: "Full assistance", unknown: "Unknown" },
+    frequency: { daily: "Daily", weekly: "Weekly", occasional: "Occasionally", not_applicable: "No assistance needed", unknown: "Frequency unknown" },
+    physical: "Physical help", guidance: "Reminders / guidance", supervision: "Supervision", yes: "yes", no: "no",
+    sources: { self: "person receiving care", relative: "relative", caregiver: "caregiver", unknown: "unknown" },
+  },
+};
+
+const tasks: Record<string, [string, string]> = {
+  select_clothes: ["Kleidung auswählen", "Choosing clothes"], put_on_clothes: ["Ankleiden", "Dressing"], remove_clothes: ["Auskleiden", "Undressing"],
+  washing: ["Waschen", "Washing"], teeth_or_dentures: ["Zähne / Prothesen", "Teeth / dentures"], shower_or_bath: ["Duschen / Baden", "Showering / bathing"],
+  organise_medication: ["Medikamente organisieren", "Organising medication"], take_medication: ["Medikamente einnehmen", "Taking medication"],
+  prepare_meal: ["Mahlzeit zubereiten", "Preparing a meal"], use_kitchen_safely: ["Küche sicher benutzen", "Kitchen safety"],
+  get_up_or_transfer: ["Aufstehen / Umsetzen", "Getting up / transferring"], move_around_home: ["In der Wohnung bewegen", "Moving indoors"],
+  obtain_necessities: ["Notwendiges besorgen", "Obtaining essentials"], carry_purchases: ["Einkäufe transportieren", "Carrying purchases"],
+};
+
+export function summarizeAnswer(answer: AssessmentAnswer, lang: Language): string[] {
+  const t = voiceCopy[lang], f = answer.facts;
+  if (f.ability === "unknown") return [`${t.unknown}: ${f.unknown_reason || t.unknown}`, f.source ? `${t.source}: ${t.sources[f.source]}` : ""];
+  return [
+    [f.ability ? t.ability[f.ability] : t.unknown, f.frequency ? t.frequency[f.frequency] : "", f.reason]
+      .filter((value, index, values) => value && values.findIndex((item) => item?.trim().toLowerCase() === value.trim().toLowerCase()) === index).join(" · "),
+    f.ability === "independent" ? "" : ([["physical_help", t.physical], ["guidance", t.guidance], ["supervision", t.supervision]] as const)
+      .map(([key, label]) => `${label}: ${f[key] == null ? t.unknown : f[key] ? t.yes : t.no}`).join(" · "),
+    f.ability === "independent" ? "" : Object.entries(f.tasks ?? {}).map(([id, value]) => `${tasks[id]?.[lang === "de" ? 0 : 1] ?? t.unknown}: ${t.ability[value]}`).join(" · "),
+    [f.aids, f.notes].filter(Boolean).join(" · "),
+    f.source ? `${t.source}: ${t.sources[f.source]}` : "",
+  ].filter(Boolean);
+}

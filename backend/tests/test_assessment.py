@@ -113,6 +113,95 @@ def test_review_validation_is_atomic_and_explicit_unknown_remains_unknown():
     assert confirmed.answers["dressing"].confirmed is True
 
 
+def test_repeat_selected_questions_clears_only_incorrect_facts_and_uses_questionnaire_order():
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    snapshot = complete_section(store, token, snapshot)
+    original_body_care = snapshot.answers["body_care"].model_dump()
+    repeat_revision = snapshot.revision
+    snapshot = store.repeat_section(snapshot.id, token, repeat_revision, "repeat-selected",
+                                     "personal_care", ["medication", "dressing"])
+    assert snapshot.phase == "interview" and snapshot.question_id == "dressing"
+    assert set(snapshot.answers) == {"body_care"}
+    assert snapshot.answers["body_care"].model_dump() == original_body_care
+    retry = store.repeat_section(snapshot.id, token, repeat_revision, "repeat-selected",
+                                "personal_care", ["dressing", "medication"])
+    assert retry.revision == snapshot.revision and retry.question_id == "dressing"
+    with pytest.raises(AssessmentError, match="not awaiting review"):
+        store.confirm_section(snapshot.id, token, snapshot.revision, "confirm-too-soon", "personal_care")
+    with pytest.raises(AssessmentError, match="Stale"):
+        store.answer(snapshot.id, token, repeat_revision, "late-answer", "dressing", independent("dressing"))
+    snapshot = answer(store, token, snapshot, {"notes": "Replacement observation"})
+    assert snapshot.question_id == "dressing"
+    assert snapshot.answers["dressing"].status == "partial"
+    assert snapshot.answers["dressing"].facts.source_quote is None
+    snapshot = answer(store, token, snapshot, independent("dressing", source_quote="Corrected dressing statement."))
+    assert snapshot.question_id == "medication"
+    snapshot = store.unknown(snapshot.id, token, snapshot.revision, "unknown-repeat", "medication",
+                             "Medication is not observed", "relative")
+    assert snapshot.phase == "section_review" and snapshot.section_id == "personal_care"
+    assert snapshot.question_id is None
+    assert snapshot.answers["dressing"].facts.source_quote == "Corrected dressing statement."
+    assert snapshot.answers["body_care"].model_dump() == original_body_care
+    assert snapshot.answers["medication"].status == "unknown"
+    assert not any(value.confirmed for value in snapshot.answers.values())
+    snapshot = store.confirm_section(snapshot.id, token, snapshot.revision, "confirm-repeated", "personal_care")
+    assert snapshot.question_id == "meal_prep"
+    assert snapshot.answers["medication"].confirmed and snapshot.answers["medication"].status == "unknown"
+
+
+def test_repeat_one_middle_question_returns_to_review_and_allows_another_repeat():
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    snapshot = complete_section(store, token, snapshot)
+    snapshot = store.repeat_section(snapshot.id, token, snapshot.revision, "repeat-body",
+                                     "personal_care", ["body_care"])
+    assert snapshot.question_id == "body_care"
+    snapshot = store.answer(snapshot.id, token, snapshot.revision, "clarify-body", "body_care",
+                            independent("body_care"), force_partial=True)
+    assert snapshot.phase == "interview" and snapshot.question_id == "body_care"
+    snapshot = answer(store, token, snapshot)
+    assert snapshot.phase == "section_review"
+    snapshot = store.repeat_section(snapshot.id, token, snapshot.revision, "repeat-dressing",
+                                     "personal_care", ["dressing"])
+    assert snapshot.question_id == "dressing"
+    assert "body_care" in snapshot.answers and "medication" in snapshot.answers
+    snapshot = answer(store, token, snapshot)
+    assert snapshot.phase == "section_review"
+
+
+@pytest.mark.parametrize("selected", [[], ["dressing", "dressing"], ["shopping"], ["invented"],
+                                     ["dressing", "shopping"], [None], "dressing"])
+def test_repeat_invalid_selection_is_rejected_without_mutation(selected):
+    store = AssessmentStore()
+    token, snapshot = begin(store)
+    snapshot = complete_section(store, token, snapshot)
+    with pytest.raises(AssessmentError) as rejected:
+        store.repeat_section(snapshot.id, token, snapshot.revision, "invalid-repeat", "personal_care", selected)
+    assert rejected.value.status_code == 422
+    assert store.get(snapshot.id, token).model_dump() == snapshot.model_dump()
+
+
+def test_repeat_rejects_wrong_phase_section_and_changed_retry_payload():
+    store = AssessmentStore()
+    created = store.create("en")
+    with pytest.raises(AssessmentError, match="not awaiting review"):
+        store.repeat_section(created.session.id, created.access_token, 0, "before-ready", "personal_care", ["dressing"])
+    snapshot = store.ready(created.session.id, created.access_token, 0, "ready")
+    with pytest.raises(AssessmentError, match="not awaiting review"):
+        store.repeat_section(snapshot.id, created.access_token, snapshot.revision, "in-interview", "personal_care", ["dressing"])
+    snapshot = complete_section(store, created.access_token, snapshot)
+    with pytest.raises(AssessmentError, match="not awaiting review"):
+        store.repeat_section(snapshot.id, created.access_token, snapshot.revision, "wrong-section", "everyday_support", ["shopping"])
+    revision = snapshot.revision
+    snapshot = store.repeat_section(snapshot.id, created.access_token, revision, "same-repeat", "personal_care", ["dressing"])
+    with pytest.raises(AssessmentError, match="different data"):
+        store.repeat_section(snapshot.id, created.access_token, revision, "same-repeat", "personal_care", ["body_care"])
+    snapshot = complete(store, created.access_token, snapshot)
+    with pytest.raises(AssessmentError, match="not awaiting review"):
+        store.repeat_section(snapshot.id, created.access_token, snapshot.revision, "after-completed", "everyday_support", ["shopping"])
+
+
 def test_concurrent_retries_apply_one_mutation():
     store = AssessmentStore()
     token, snapshot = begin(store)
@@ -279,3 +368,34 @@ def test_http_rejects_extra_mutation_fields_and_invalid_task_values(client):
     invalid = {"revision": 1, "command_id": "answer", "question_id": "dressing",
                "facts": {"tasks": {"select_clothes": "probably"}}}
     assert client.post(base + "/answer", headers=headers, json=invalid).status_code == 422
+
+
+def test_http_repeat_authentication_validation_review_gate_and_final_section(client):
+    created = client.post("/api/assessment/start", json={"lang": "en", "consent": True}).json()
+    session_id, token = created["session"]["id"], created["access_token"]
+    base = f"/api/assessment/{session_id}"
+    headers = {"Authorization": f"Bearer {token}"}
+    payload = {"revision": 0, "command_id": "repeat", "section_id": "personal_care", "question_ids": ["dressing"]}
+    assert client.post(base + "/repeat-section", json=payload).status_code == 401
+    assert client.post(base + "/repeat-section", headers=headers, json=payload).status_code == 409
+    assert client.post(base + "/repeat-section", headers=headers, json={**payload, "question_ids": []}).status_code == 422
+    snapshot = assessment.store.ready(session_id, token, 0, "ready")
+    snapshot = complete_section(assessment.store, token, snapshot)
+    snapshot = assessment.store.confirm_section(session_id, token, snapshot.revision, "first-next", "personal_care")
+    original_first = {identifier: value.model_dump() for identifier, value in snapshot.answers.items()}
+    snapshot = complete_section(assessment.store, token, snapshot)
+    payload = {"revision": snapshot.revision, "command_id": "repeat-final", "section_id": "everyday_support",
+               "question_ids": ["moving_inside"]}
+    response = client.post(base + "/repeat-section", headers=headers, json=payload)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    assert response.json()["question_id"] == "moving_inside"
+    assert "moving_inside" not in response.json()["answers"]
+    assert client.get(base + "/report", headers=headers).status_code == 409
+    snapshot = assessment.store.get(session_id, token)
+    snapshot = answer(assessment.store, token, snapshot)
+    assert snapshot.phase == "section_review" and snapshot.section_id == "everyday_support"
+    assert all(snapshot.answers[identifier].model_dump() == value for identifier, value in original_first.items())
+    response = client.post(base + "/confirm-section", headers=headers, json={
+        "revision": snapshot.revision, "command_id": "final-confirm", "section_id": "everyday_support"})
+    assert response.status_code == 200 and response.json()["phase"] == "completed"
+    assert client.get(base + "/report", headers=headers).status_code == 200

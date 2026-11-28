@@ -6,7 +6,15 @@ This technical slice extends the existing React/TypeScript and FastAPI app. It u
 
 Follow the root README's Python and Node setup. Start FastAPI on port 8000 and Vite on port 5173, or build the frontend and serve it through FastAPI. The default page is the new interview; `/?demo=legacy` opens the original card demo.
 
-The structured form, readiness check, review/corrections, unknown answers, report and deletion work without any API key or model download. Unanswered booleans are not defaulted to false. Partial facts stay on the active question; explicit unknown answers retain their reason and source.
+The detailed form at `/?demo=forms`, readiness check, review/corrections, unknown answers, report and deletion work without any API key or model download. The default page is now a minimal conversational screen and needs the configured assistant. Unanswered booleans are not defaulted to false. Partial facts stay on the active question; explicit unknown answers retain their reason and source.
+
+## Minimal conversation UI
+
+The default screen has one large Start button. That tap explicitly authorizes the readiness transition: the button disappears, a local voice greets the user, and questions are spoken with word-by-word subtitles. Native word boundaries drive subtitles where supported; a timed text fallback keeps the conversation usable when local speech is unavailable. No questionnaire dashboard or structured fields appear during the conversation. Language follows the browser or `?lang=en` / `?lang=de`.
+
+After speech finishes, the microphone and a simple text field appear. Recording uses on-device recognition only and automatically submits the final transcript once recording ends, either after a pause or a second tap. Cancel, closing the interview, and stale recognition events never submit. Text answers use Send or Enter. The strongest available matching local voice is preferred; voice quality and recognition support depend on the browser and installed OS voices/language packs.
+
+At a section boundary the assistant announces review, then a compact modal shows each question and recorded observations. Continue confirms the section. Checking incorrect answers changes the action to Repeat these steps, which clears and repeats only the selected questions in questionnaire order. The other answers remain intact. When those questions are answered, the same section review appears again. The backend enforces this flow, including stale requests and retries. The final confirmed section offers PDF download and deletion.
 
 The backend owns `awaiting_ready → interview → section_review → interview/completed`. Only explicit browser actions can start the interview and confirm a section. The AI can propose facts and ask for clarification; it cannot approve sections, set hours, choose the next question, or finalize a report.
 
@@ -78,6 +86,7 @@ Local Privacy Filter package/weights and actual inference are separate from the 
 | `POST /{id}/unknown` | Record an unavailable answer with reason/source |
 | `POST /{id}/turn` | Privacy-gated conversational clarification; no raw audio |
 | `POST /{id}/confirm-section` | Apply validated corrections atomically and confirm the reviewed section |
+| `POST /{id}/repeat-section` | Clear and repeat selected questions from the section under review |
 | `GET /{id}/report` | Download only after both sections are confirmed |
 | `DELETE /{id}` | Delete assessment and filtered conversation retry cache |
 

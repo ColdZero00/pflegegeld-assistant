@@ -1,6 +1,6 @@
 # Frontend (React + Vite + TypeScript)
 
-The default screen is the section-based interview in `src/AssessmentApp.tsx`, with its API/types, scoped styles and `useLocalSpeech.ts` hook. It supports structured forms without external AI. Optional conversational turns require local backend privacy filtering. Recognition requires verified on-device support; synthesis uses local voices only.
+The default screen in `src/AssessmentApp.tsx` is a minimal conversation: one Start button, local speech and word subtitles, microphone auto-send or a text field, and section review with selective repetition. It requires the configured AI assistant and local backend privacy filtering. Recognition requires verified on-device support; synthesis selects local voices only. The detailed offline form is preserved in `src/FormAssessmentApp.tsx` at `/?demo=forms`.
 
 The original screen below is retained at `/?demo=legacy`. See [the implementation guide](../docs/10-interview-implementation.md) for the current workflow and privacy setup.
 
@@ -11,6 +11,7 @@ cd frontend
 npm install
 npm run dev        # http://localhost:5173, /api is proxied to the backend on :8000
 npm run build      # type-check + production build into dist/
+npm test           # mocked local speech lifecycle and privacy checks
 ```
 
 | File | What it does |

@@ -113,6 +113,11 @@ class ConfirmSectionRequest(Command):
     corrections: dict[str, Facts] = Field(default_factory=dict, max_length=6)
 
 
+class RepeatSectionRequest(Command):
+    section_id: str = Field(min_length=1, max_length=64)
+    question_ids: list[str] = Field(min_length=1, max_length=6)
+
+
 class AssessmentConfig(Model):
     sections: list[Section]
     realtime_available: bool = False

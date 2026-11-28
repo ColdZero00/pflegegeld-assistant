@@ -8,11 +8,11 @@ A voice assistant that helps families **prepare for the Pflegegeld assessment vi
 
 ## How it works
 
-1. The default interview covers **two sections with three representative questions each**, in German or English. The user explicitly agrees to begin.
-2. Structured answers distinguish independence, partial assistance, dependence and unknown information. Incomplete answers remain on the current question.
-3. The backend pauses after each section. The user reviews and corrects the observations, then presses **Confirm and continue**.
+1. Tap the single **Start a conversation** button. The assistant greets you and speaks one question at a time, with word-by-word subtitles. The interview covers **two sections with three representative questions each**, in German or English.
+2. Tap the microphone to answer; the transcript is sent automatically when recording finishes. Or type an answer and press Send. The assistant clarifies incomplete answers; the backend distinguishes independence, partial assistance, dependence and unknown information.
+3. At each section boundary, a compact review lists the questions and recorded observations. Press **Continue** to confirm, or mark incorrect answers and press **Repeat these steps** to re-answer only those questions.
 4. After both sections are confirmed, the user can download a factual preparation PDF and delete the temporary session. This subset does not calculate a legal care level.
-5. Optional conversational clarification uses OpenAI only after the **local OpenAI Privacy Filter** has removed identifiers. Speech recognition and playback use on-device services only; unsupported browsers retain the typed path.
+5. Conversation uses OpenAI only after the **local OpenAI Privacy Filter** has removed identifiers. Speech recognition and playback use on-device services only; unsupported browsers retain the typed path. The detailed offline form remains at `/?demo=forms`. Choose a language with `?lang=en` or `?lang=de`.
 
 Privacy: sessions and filtered conversation replies live temporarily in backend RAM, with inactivity expiry and explicit deletion. No patient files, browser storage or transcript logs are created. External AI is blocked if local filtering is missing, fails, or cannot preserve a useful description. Demo uses fictional adults only. Filtered care descriptions remain sensitive; redaction is not a guarantee of anonymity.
 
@@ -36,7 +36,7 @@ npm install
 npm run dev                       # http://localhost:5173  (proxies /api to port 8000)
 ```
 
-**No API key needed** for the structured interview, section reviews and PDF. The legacy demo also supports mock extraction without a key.
+**No API key needed** for the structured interview at `/?demo=forms`, section reviews and PDF. The legacy demo also supports mock extraction without a key. The default conversational screen requires configured AI and local privacy filtering.
 
 For optional conversational clarification, copy `.env.example` to `.env`, configure `OPENAI_API_KEY`, install and provision the local Privacy Filter, and restart the backend. See [interview implementation and privacy setup](docs/10-interview-implementation.md). Merely setting an API key does not enable unfiltered external processing. `ANTHROPIC_API_KEY` is used only by the legacy flow.
 
