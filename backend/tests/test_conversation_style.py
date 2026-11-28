@@ -298,3 +298,14 @@ def test_answer_bank_keeps_its_engine_and_timings_without_retaining_the_answer(r
     assert end["notes"]["engine"] == "answer_bank"
     assert {step["name"] for step in end["steps"]} >= {"fast_rules", "answer_bank", "answer_bank_match"}
     assert example.text not in path.read_text(encoding="utf-8")
+
+
+def test_answer_log_is_written_only_when_switched_on_for_tests(ready, monkeypatch, tmp_path):
+    import json
+    monkeypatch.setattr(settings, "session_log", True)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="save", facts=Facts(ability="independent")))
+    ready("Ich ziehe mich allein an.", "one")
+    files = list((tmp_path / "sessions").glob("*.jsonl"))
+    assert len(files) == 1
+    turn = next(json.loads(line) for line in files[0].read_text(encoding="utf-8").splitlines() if '"turn"' in line)
+    assert turn["answer"] == "Ich ziehe mich allein an." and turn["question_id"] == "dressing" and turn["engine"]

@@ -63,7 +63,10 @@ class Settings(BaseSettings):
     fast_llm_model: str = "qwen3:1.7b"
     fast_llm_timeout_seconds: float = Field(default=8, ge=1, le=60)
     ollama_keep_alive: str = "30m"
-    # Discussion content is never logged. Old SESSION_LOG settings are ignored.
+    # OPT-IN answer log for TEST sessions with invented answers (app/session_log.py). Off by
+    # default: real users' words are never written to disk.
+    session_log: bool = False
+    session_log_dir: str = "logs/sessions"
 
     # The session FSM fixes the limit at one clarification for the whole activity.
     # Higher = more varied, natural wording. Applied to OpenAI and local models.
