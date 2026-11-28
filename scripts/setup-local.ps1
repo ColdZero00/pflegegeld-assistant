@@ -37,11 +37,13 @@ $models = Join-Path $root '.models'
 function Run {
     # Run a program; judge it by its exit code only. Windows PowerShell 5 would otherwise
     # turn harmless warnings on stderr (npm, pip, ollama progress) into fatal errors.
-    param([Parameter(Mandatory)][string]$File, [Parameter(ValueFromRemainingArguments)][string[]]$Arguments)
+    # Plain function with $args so arguments like -m / -r are passed through unchanged.
+    $file = $args[0]
+    $rest = @($args | Select-Object -Skip 1)
     $previous = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    try { & $File @Arguments 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $previous }
-    if ($LASTEXITCODE -ne 0) { throw "$File $($Arguments -join ' ') failed with exit code $LASTEXITCODE" }
+    try { & $file @rest 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $previous }
+    if ($LASTEXITCODE -ne 0) { throw "$file $($rest -join ' ') failed with exit code $LASTEXITCODE" }
 }
 
 function Step($text) { Write-Host ''; Write-Host "==> $text" -ForegroundColor Cyan }
