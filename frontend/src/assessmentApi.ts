@@ -3,7 +3,8 @@ import type { AssistantAudio, AssessmentConfig, AssessmentSession, ConversationT
 const base = "/api/assessment";
 
 export class AssessmentError extends Error {
-  constructor(public status: number, message: string, public privacyStatus: string | null = null) {
+  constructor(public status: number, message: string, public privacyStatus: string | null = null,
+    public speechStatus: string | null = null) {
     super(message);
     this.name = "AssessmentError";
   }
@@ -16,7 +17,8 @@ async function checked(response: Response) {
     const body = await response.json();
     if (typeof body.detail === "string") detail = body.detail;
   } catch { /* An upstream error might not be JSON. */ }
-  throw new AssessmentError(response.status, detail || `Request failed (${response.status}).`, response.headers.get("X-Privacy-Status"));
+  throw new AssessmentError(response.status, detail || `Request failed (${response.status}).`,
+    response.headers.get("X-Privacy-Status"), response.headers.get("X-Speech-Status"));
 }
 
 export function accessHeaders(access: SessionAccess): Record<string, string> {

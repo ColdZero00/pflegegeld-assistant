@@ -9,6 +9,11 @@ let requests = [], sources = [], contexts = [], localCalls = [], cleanups = [];
 let frames = new Map(), timers = new Map(), deadlines = new Map(), nextId = 0, pendingLocal, decodePending;
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
+class AssessmentErrorMock extends Error {
+  constructor(status, message, privacyStatus = null, speechStatus = null) {
+    super(message); this.status = status; this.privacyStatus = privacyStatus; this.speechStatus = speechStatus;
+  }
+}
 class AudioContextMock {
   constructor() { this.currentTime = 10; this.state = 'running'; this.sampleRate = 24000; this.destination = {}; contexts.push(this); }
   resume() { return Promise.resolve(); }
@@ -29,7 +34,7 @@ vm.runInNewContext(compiled, {
   require(name) {
     if (name === 'react') return { useRef: value => ({ current: value }), useCallback: fn => fn, useEffect: fn => { const done = fn(); if (done) cleanups.push(done); } };
     if (name === './useLocalSpeech') return { useLocalSpeech: () => local };
-    if (name === './assessmentApi') return { getAssistantAudio(access, revision, text, signal) { const job = deferred(); requests.push({ access, revision, text, signal, job }); return job.promise; } };
+    if (name === './assessmentApi') return { AssessmentError: AssessmentErrorMock, getAssistantAudio(access, revision, text, signal) { const job = deferred(); requests.push({ access, revision, text, signal, job }); return job.promise; } };
     throw new Error(name);
   },
   exports: exportsMock, module: { exports: exportsMock }, AbortController,
@@ -52,9 +57,9 @@ function fixture(text = 'Hi!') {
   } };
 }
 function callbacks(extra = {}) {
-  const text = [], progress = [], modes = [];
-  return { text, progress, modes, options: { access: { id: 'session', token: 'bearer' }, revision: 3, remote: true,
-    onText: value => text.push(value), onProgress: value => progress.push(value), onMode: value => modes.push(value), ...extra } };
+  const text = [], progress = [], modes = [], issues = [];
+  return { text, progress, modes, issues, options: { access: { id: 'session', token: 'bearer' }, revision: 3, remote: true,
+    onText: value => text.push(value), onProgress: value => progress.push(value), onMode: value => modes.push(value), onIssue: value => issues.push(value), ...extra } };
 }
 function frame() { const pending = [...frames.values()]; frames.clear(); pending.forEach(fn => fn()); }
 function interval() { [...timers.values()].forEach(fn => fn()); }
@@ -93,6 +98,7 @@ function interval() { [...timers.values()].forEach(fn => fn()); }
   cancelledRequest.job.resolve(fixture()); await tick();
   assert.equal(sources.length, previousSources, 'late response cannot play after cancellation');
   assert.equal(cancelled.progress.length, 0);
+  assert.equal(cancelled.issues.length, 0, 'cancellation does not report a spurious provider failure');
 
   decodePending = deferred();
   const decoding = hook.speak('Cancelled decoding.', callbacks().options);
@@ -116,6 +122,7 @@ function interval() { [...timers.values()].forEach(fn => fn()); }
   const fallbackData = callbacks(), fallback = hook.speak('Local backup.', fallbackData.options);
   requests.at(-1).job.reject(new Error('provider unavailable')); await tick();
   assert.equal(fallbackData.modes.at(-1), 'local', 'backup voice is explicitly labelled');
+  assert.equal(fallbackData.issues.at(-1), 'unavailable');
   localCalls.at(-1).options.onWord(0); interval();
   assert.ok(fallbackData.progress.at(-1).time > 0);
   for (let i = 0; i < 10; i++) interval();
@@ -123,6 +130,18 @@ function interval() { [...timers.values()].forEach(fn => fn()); }
   localCalls.at(-1).job.resolve(true); await tick();
   assert.equal(await fallback, 'local');
   assert.equal(timers.size, 0);
+
+  for (const status of ['voice_plan', 'billing', 'access', 'untrusted-provider-detail']) {
+    const failure = callbacks(), backup = hook.speak('Hello.', failure.options);
+    requests.at(-1).job.reject(new AssessmentErrorMock(503, 'Untrusted provider text must never become UI copy.', null, status));
+    await tick();
+    assert.equal(failure.issues.at(-1), status === 'untrusted-provider-detail' ? 'unavailable' : status,
+      'safe account/permission categories survive the fallback');
+    assert.equal(failure.modes.at(-1), 'local');
+    assert.equal(JSON.stringify(failure.issues).includes('Untrusted'), false);
+    localCalls.at(-1).job.resolve(true); await tick();
+    assert.equal(await backup, 'local');
+  }
 
   const timeoutData = callbacks(), timedOut = hook.speak('Slow request.', timeoutData.options);
   const slowRequest = requests.at(-1);

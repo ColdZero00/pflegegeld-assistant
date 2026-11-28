@@ -182,7 +182,11 @@ def connect_fake(monkeypatch, frames):
 
 
 def test_real_v4_protocol_pcm_wav_and_chunk_relative_timestamps(client, monkeypatch):
-    socket, connections = connect_fake(monkeypatch, [chunk("Hi"), chunk("!"), {"is_final": True}])
+    first = chunk("Hi")
+    first["alignment"].update(char_start_times_ms=[0, 50], char_durations_ms=[50, 50])
+    second = chunk("!")
+    second["alignment"]["char_durations_ms"] = [100]
+    socket, connections = connect_fake(monkeypatch, [first, second, {"is_final": True}])
     response = asyncio.run(tts.synthesize_filtered("Hi!", "de"))
     url, options = connections[0]
     assert url.startswith("wss://api.elevenlabs.io/v1/text-to-dialogue/stream-input?")
@@ -194,8 +198,8 @@ def test_real_v4_protocol_pcm_wav_and_chunk_relative_timestamps(client, monkeypa
     assert socket.sent == [{"voices": ["synthetic-voice"]},
         {"inputs": [{"text": "Hi!", "voice_id": "synthetic-voice"}]}, {"close_socket": True}]
     assert socket.closed and response.text == "Hi!" and response.media_type == "audio/wav"
-    assert response.alignment.character_start_times_seconds == pytest.approx([0, 0.03, 0.1])
-    assert response.alignment.character_end_times_seconds == pytest.approx([0.02, 0.05, 0.12])
+    assert response.alignment.character_start_times_seconds == pytest.approx([0, 0.05, 0.1])
+    assert response.alignment.character_end_times_seconds == pytest.approx([0.05, 0.1, 0.2])
     with wave.open(BytesIO(base64.b64decode(response.audio_base64)), "rb") as audio:
         assert audio.getnchannels() == 1 and audio.getsampwidth() == 2 and audio.getframerate() == 24000
         assert audio.getnframes() == 4800
@@ -257,15 +261,60 @@ def test_bad_or_missing_alignment_is_not_faked(client, monkeypatch, alignment):
     assert socket.closed
 
 
-def test_audio_only_chunks_advance_clock_without_invented_character_times(client, monkeypatch):
-    padding = chunk("", seconds=0.15)
-    padding.pop("alignment")
-    connect_fake(monkeypatch, [dict(padding), chunk("Hi"), dict(padding), chunk("!"), {"is_final": True}])
+def test_audio_only_packets_do_not_shift_later_alignment_segments(client, monkeypatch):
+    audio_only = chunk("", seconds=0.15)
+    audio_only.pop("alignment")
+    first = chunk("Hi")
+    first["alignment"].update(char_start_times_ms=[0, 100], char_durations_ms=[100, 100])
+    second = chunk("!")
+    second["alignment"]["char_durations_ms"] = [300]
+    connect_fake(monkeypatch, [dict(audio_only), first, dict(audio_only), second, {"is_final": True}])
     response = asyncio.run(tts.synthesize_filtered("Hi!", "en"))
     assert response.text == "Hi!"
-    assert response.alignment.character_start_times_seconds == pytest.approx([0.15, 0.18, 0.4])
+    assert response.alignment.character_start_times_seconds == pytest.approx([0, 0.1, 0.2])
+    assert response.alignment.character_end_times_seconds == pytest.approx([0.1, 0.2, 0.5])
     with wave.open(BytesIO(base64.b64decode(response.audio_base64)), "rb") as audio:
         assert audio.getnframes() == 12000
+
+
+def test_delayed_word_alignment_can_span_multiple_audio_packets(client, monkeypatch):
+    # Live v4 Turbo returned the first word's 480-ms alignment on a 158-ms
+    # packet after about 285 ms of audio without alignment had already arrived.
+    early = chunk("", seconds=0.285)
+    early.pop("alignment")
+    word = chunk("Hello", seconds=0.158)
+    word["alignment"].update(char_start_times_ms=[0, 288, 336, 384, 432],
+                             char_durations_ms=[288, 48, 48, 48, 48])
+    last = chunk("!", seconds=0.197)
+    last["alignment"]["char_durations_ms"] = [160]
+    connect_fake(monkeypatch, [early, word, last, {"is_final": True}])
+    response = asyncio.run(tts.synthesize_filtered("Hello!", "en"))
+    assert response.alignment.character_start_times_seconds == pytest.approx([0, .288, .336, .384, .432, .48])
+    assert response.alignment.character_end_times_seconds[-1] == pytest.approx(.64)
+
+
+def test_alignment_can_arrive_in_a_frame_without_audio(client, monkeypatch):
+    audio = chunk("", seconds=0.5)
+    audio.pop("alignment")
+    delayed = {"alignment": {"chars": ["H", "i"], "char_start_times_ms": [0, 250],
+                              "char_durations_ms": [250, 250]}}
+    connect_fake(monkeypatch, [audio, delayed, {"is_final": True}])
+    response = asyncio.run(tts.synthesize_filtered("Hi", "en"))
+    assert response.text == "Hi"
+    assert response.alignment.character_end_times_seconds == pytest.approx([.25, .5])
+
+
+@pytest.mark.parametrize("tail_ms,accepted", [(80, True), (400, False)])
+def test_final_pcm_duration_bounds_timing_with_small_provider_tail_tolerance(client, monkeypatch, tail_ms, accepted):
+    frame = chunk("Hi", seconds=.2)
+    frame["alignment"].update(char_start_times_ms=[0, 100], char_durations_ms=[100, 100 + tail_ms])
+    connect_fake(monkeypatch, [frame, {"is_final": True}])
+    if accepted:
+        response = asyncio.run(tts.synthesize_filtered("Hi", "en"))
+        assert response.alignment.character_end_times_seconds[-1] == pytest.approx(.28)
+    else:
+        with pytest.raises(tts.SynthesisUnavailable, match="timing"):
+            asyncio.run(tts.synthesize_filtered("Hi", "en"))
 
 
 @pytest.mark.parametrize("frame", [{"audio": "%%%", "alignment": {}}, {"error": "Private Alice synthetic-key"},
@@ -276,6 +325,28 @@ def test_bad_audio_and_provider_errors_cannot_echo_secrets(client, monkeypatch, 
         asyncio.run(tts.synthesize_filtered("Hi", "en"))
     assert "Alice" not in str(error.value) and "synthetic-key" not in str(error.value)
     assert socket.closed
+
+
+@pytest.mark.parametrize("provider_code,message,expected", [
+    ("payment_required", "Free users cannot use library voices via the API. Private Alice synthetic-key", "voice_plan"),
+    ("payment_required", "Private Alice synthetic-key", "billing"),
+    ("insufficient_credits", "Private Alice synthetic-key", "billing"),
+    ("missing_permissions", "Private Alice synthetic-key", "access"),
+    ("voice_access_denied", "Private Alice synthetic-key", "access"),
+    ("unknown-code", "Private Alice synthetic-key", "unavailable"),
+])
+def test_provider_policy_failures_reach_browser_as_safe_categories(client, monkeypatch, provider_code, message, expected):
+    base, headers, _, _ = begin(client)
+    monkeypatch.setattr(route, "sanitize_for_external", lambda text: text)
+    socket, _ = connect_fake(monkeypatch, [{"error": provider_code, "message": message, "code": 1008}])
+    response = client.post(base + "/speech", headers=headers, json={"revision": 0, "text": "Hello"})
+    assert response.status_code == 503
+    assert response.headers["X-Speech-Status"] == expected
+    assert response.headers["cache-control"] == "no-store"
+    assert "Alice" not in response.text and "synthetic-key" not in response.text
+    assert "audio_base64" not in response.text and socket.closed
+    if expected == "voice_plan":
+        assert "paid plan" in response.json()["detail"]
 
 
 def test_timeout_closes_socket_and_missing_config_never_connects(client, monkeypatch):
@@ -305,7 +376,7 @@ def test_audio_message_and_response_limits(client, monkeypatch):
         asyncio.run(tts.synthesize_filtered("Hi", "en"))
 
 
-@pytest.mark.parametrize("status", [401, 403, 429, 500])
+@pytest.mark.parametrize("status", [401, 402, 403, 429, 500])
 def test_transport_errors_are_safe(client, monkeypatch, status):
     import websockets.asyncio.client
     class ProviderFailure(Exception):

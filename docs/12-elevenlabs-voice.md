@@ -18,6 +18,8 @@ Official instructions: [create and use an ElevenLabs API key](https://elevenlabs
 2. Listen to the previews and add the voice you want to **My Voices**. Pick a voice that sounds good in both German and English.
 3. In **My Voices**, find that voice, open **More actions (…) → Copy voice ID**. The voice ID selects the speaker; it is different from the secret API key. See [ElevenLabs' voice-ID instructions](https://elevenlabs.io/docs/help-center/technical/how-do-i-find-the-voice-id-of-my-voices-via-the-website-and-api).
 
+**Check API eligibility before choosing a voice.** ElevenLabs' Free plan cannot use Voice Library voices through the API, even if you can preview or save them on the website. To use a community/library voice in this app, the account needs a plan that permits it; otherwise choose a voice whose API use is available to your current account. See [the Voice Library restriction](https://elevenlabs.io/docs/eleven-creative/voices/voice-library). A saved voice ID and a configured key do not prove that speech generation is allowed.
+
 Our app selects v4 Turbo through its backend configuration. You do not have to select a model in the website's speech playground or create an ElevenLabs agent. You do not download an ElevenLabs speech model onto the laptop.
 
 ## 3. Update your existing `.env`
@@ -56,6 +58,8 @@ The server uses **Eleven v4 Turbo**, through ElevenLabs' Text to Dialogue WebSoc
 
 Audio and character alignment are collected in RAM and the full utterance is returned as a WAV with timestamps; audio is not streamed incrementally to the browser. Each letter fades from transparent to full color over 120 ms, using the AudioContext playback clock. Pausing that clock pauses the reveal. Growing lines stay centered; completed lines retain their position. Reduced-motion preferences disable the fades. Audio and playback state are released when the turn ends or is cancelled.
 
+ElevenLabs may deliver a word's timing after sending several packets of its audio. The server assembles the timing segments separately from the audio packets and validates them against the completed clip. It does not reject a valid word merely because its timestamps extend past the small network packet that carries them.
+
 If ElevenLabs is not configured or generation fails, the application can use a local device voice or show text. Incomplete alignment, or a changed transcript such as `10` becoming `ten`, also triggers fallback so the app does not assign the wrong timestamps to text. That fallback uses approximate character timing; it is not ElevenLabs alignment. The configuration endpoint's `tts_available` flag checks configuration and installed components, not account credit, voice permission, model access or successful generation. A live generation is needed to verify those.
 
 Filtered descriptions can still include sensitive care information. ElevenLabs receives filtered assistant text; provider processing/retention follows your ElevenLabs account settings. The application does not claim provider-side zero retention. The optional Cloudflare sharing link separately proxies browser traffic, including recordings before local filtering.
@@ -65,10 +69,14 @@ Filtered descriptions can still include sensitive care information. ElevenLabs r
 | Observation | What to check |
 | --- | --- |
 | Local backup voice / approximate caption timing | Fill the three ElevenLabs settings, keep the exact model ID above, and restart. Local Privacy Filter setup is also required. |
+| “This ElevenLabs library voice requires a paid plan for API use” | The provider rejected this voice on the Free plan. Use an API-eligible voice for the account or a plan that supports the selected library voice. Previewing it on the website does not grant API access. |
+| Payment or API credit message | ElevenLabs returned `payment_required` / insufficient credit. Check the account's plan and API allowance. The app uses local/text playback while this is unresolved. |
 | Configuration appears correct but fallback continues | Check ElevenLabs API credit/limits, Text to Speech permission, the chosen voice's availability and v4 Turbo access in your account. A configuration flag alone does not make a live request. |
 | Speech unavailable, letters appear as text | Browser audio may be unavailable/blocked, or both remote and local playback failed. Try opening the complete HTTPS invitation in a regular browser tab and tapping Start. Typing is still available. |
 | Voice works but care answers fail with an AI usage-limit message | OpenAI reasoning and ElevenLabs speech have separate accounts/allowances. Replenishing ChatGPT's message quota does not resolve an OpenAI API limit. |
 
 The backend bounds synthesis to 2,400 input characters, 90 seconds of PCM audio and a 45-second provider timeout, with two concurrent requests. It rejects incomplete/invalid alignment and text that fails the local output privacy check. The frontend has a 60-second preparation deadline and cancels stale fetch/decode results. Ending the conversation cancels narration. Language controls are disabled while requests, speech or recording are active; a language change then starts fresh narration in the chosen language. These protections are covered by mocked tests; live generation and phone/browser checks are separate validation steps.
+
+The app reports known plan/payment/access failures beside the backup-voice notice using fixed bilingual messages. Provider bodies and credentials are not displayed. Server code changes require the normal restart; choosing a different voice also requires updating `ELEVENLABS_VOICE_ID` and restarting. A subscription change that keeps the same key/voice can be checked with another conversation attempt.
 
 Technical references: [v4 Turbo model](https://elevenlabs.io/docs/overview/models/), [dialogue WebSocket and character alignment](https://elevenlabs.io/docs/eleven-api/guides/how-to/websockets/realtime-tdd), [WebSocket API](https://elevenlabs.io/docs/api-reference/text-to-dialogue/ttd-websocket).

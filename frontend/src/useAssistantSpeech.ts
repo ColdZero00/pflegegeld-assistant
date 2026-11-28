@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef } from "react";
-import { getAssistantAudio } from "./assessmentApi";
+import { AssessmentError, getAssistantAudio } from "./assessmentApi";
 import type { AssistantAudio, Language, SessionAccess } from "./assessmentTypes";
 import { useLocalSpeech } from "./useLocalSpeech";
 
 export type SpeechMode = "elevenlabs" | "local" | "text";
+export type SpeechIssue = "voice_plan" | "billing" | "access" | "unavailable";
 export interface CaptionProgress { time: number; starts: number[]; ends: number[] }
 interface SpeakOptions {
   access: SessionAccess | null;
@@ -12,6 +13,7 @@ interface SpeakOptions {
   onText: (text: string) => void;
   onProgress: (progress: CaptionProgress) => void;
   onMode: (mode: SpeechMode) => void;
+  onIssue?: (issue: SpeechIssue) => void;
 }
 interface Task {
   abort: AbortController;
@@ -196,9 +198,11 @@ export function useAssistantSpeech(lang: Language) {
             };
             source.start(); active.frame = window.requestAnimationFrame(tick);
             return;
-          } catch {
+          } catch (cause) {
             if (active.deadline !== undefined) { window.clearTimeout(active.deadline); active.deadline = undefined; }
             if (!fresh()) return;
+            const status = cause instanceof AssessmentError ? cause.speechStatus : null;
+            options.onIssue?.(status === "voice_plan" || status === "billing" || status === "access" ? status : "unavailable");
             if (active.source) {
               active.source.onended = null;
               try { active.source.stop(); } catch { /* Playback may not have started. */ }

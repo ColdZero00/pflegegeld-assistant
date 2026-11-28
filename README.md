@@ -38,7 +38,7 @@ If `.env` does not exist yet, copy `.env.example` to `.env`. If it already exist
 | --- | --- | --- |
 | Conversational interview | OpenAI API account and locally installed Privacy Filter package/checkpoint | `OPENAI_API_KEY`, `INTERVIEW_MODEL`, `PRIVACY_FILTER_CHECKPOINT`, `PRIVACY_FILTER_DEVICE`, `MOCK_LLM=false` |
 | Microphone answers | `backend/requirements-speech.txt` and locally provisioned faster-whisper model | `SPEECH_MODEL_PATH`, `SPEECH_DEVICE` |
-| Aligned assistant voice | ElevenLabs API key with Text to Speech permission and selected voice | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL=eleven_v4_turbo` |
+| Aligned assistant voice | ElevenLabs API key with Text to Speech permission and an API-eligible voice for the account's plan; Voice Library API use requires a paid plan | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL=eleven_v4_turbo` |
 | Structured form, review and PDF | Ordinary backend/frontend dependencies | No API key or downloaded model required |
 
 Follow [Privacy Filter and local transcription setup](docs/10-interview-implementation.md), then [ElevenLabs key/voice setup](docs/12-elevenlabs-voice.md). Setting a key alone does not bypass filtering or prove provider account access. `MOCK_LLM=true` provides canned extraction in the legacy demo and disables the current conversational assistant; it does not create a mock conversation on `/`. `ANTHROPIC_API_KEY` is used only by the legacy flow.

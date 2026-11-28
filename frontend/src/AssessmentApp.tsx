@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AssessmentError, confirmAssessmentSection, deleteAssessment, downloadAssessmentReport, getAssessment,
   getAssessmentConfig, repeatAssessmentSection, sendAudioTurn, sendConversationTurn, setAssessmentLanguage, startAssessment } from "./assessmentApi";
 import type { AssessmentSession, ConversationTurn, Language, SessionAccess } from "./assessmentTypes";
-import { useAssistantSpeech, type CaptionProgress, type SpeechMode } from "./useAssistantSpeech";
+import { useAssistantSpeech, type CaptionProgress, type SpeechIssue, type SpeechMode } from "./useAssistantSpeech";
 import { useAudioRecorder } from "./useAudioRecorder";
 import { summarizeAnswer, voiceCopy } from "./voiceCopy";
 import { WordSubtitles } from "./WordSubtitles";
@@ -26,6 +26,7 @@ export default function AssessmentApp() {
   const [line, setLine] = useState(""), [text, setText] = useState("");
   const [caption, setCaption] = useState<CaptionProgress>({ time: -1, starts: [], ends: [] });
   const [error, setError] = useState(""), [speechMode, setSpeechMode] = useState<SpeechMode | null>(null), [selected, setSelected] = useState<string[]>([]);
+  const [speechIssue, setSpeechIssue] = useState<SpeechIssue | null>(null);
   const access = useRef<SessionAccess | null>(null), canonical = useRef<AssessmentSession | null>(null);
   const pending = useRef(false), generation = useRef(0), operation = useRef(0);
   const remoteVoice = useRef(false);
@@ -45,12 +46,13 @@ export default function AssessmentApp() {
   const narrate = useCallback(async (message: string) => {
     cancelNarration();
     const turn = generation.current;
-    setLine(message); setCaption({ time: -1, starts: [], ends: [] }); setSpeechMode(null); setReading(true);
+    setLine(message); setCaption({ time: -1, starts: [], ends: [] }); setSpeechMode(null); setSpeechIssue(null); setReading(true);
     await speech.speak(message, {
       access: access.current, revision: canonical.current?.revision ?? 0, remote: remoteVoice.current,
       onText: (next) => { if (generation.current === turn) setLine(next); },
       onProgress: (next) => { if (generation.current === turn) setCaption(next); },
       onMode: (next) => { if (generation.current === turn) setSpeechMode(next); },
+      onIssue: (next) => { if (generation.current === turn) setSpeechIssue(next); },
     });
     if (generation.current === turn) setReading(false);
   }, [cancelNarration, speech.speak]);
@@ -239,7 +241,10 @@ export default function AssessmentApp() {
         <WordSubtitles text={line} progress={caption} />
         <p className="voice-sr-only" role="status">{line}</p>
         {busy && !reading && <span className="voice-thinking" role="status">{t.thinking}</span>}
-        {speechMode && speechMode !== "elevenlabs" && !reading && <p className="voice-mode-note">{speechMode === "local" ? t.localVoiceFallback : t.voiceUnavailable}</p>}
+        {speechMode && speechMode !== "elevenlabs" && !reading && <p className="voice-mode-note" role={speechIssue ? "status" : undefined}>
+          {speechIssue && <>{speechIssue === "voice_plan" ? t.voicePlanRequired : speechIssue === "billing" ? t.voiceBillingRequired : speechIssue === "access" ? t.voiceAccessDenied : t.remoteVoiceUnavailable} </>}
+          {speechMode === "local" ? t.localVoiceFallback : t.voiceUnavailable}
+        </p>}
       </section>
       {answeringPhase && (canAnswer || recorder.recording) && <section className="voice-composer" aria-label={t.placeholder}>
         <button className={`voice-mic ${recorder.recording ? "recording" : ""}`} aria-label={recorder.recording ? t.stop : t.mic} title={recorder.recording ? t.stop : t.mic}

@@ -28,6 +28,7 @@ MAX_AUDIO_BYTES = SAMPLE_RATE * 2 * MAX_SECONDS
 MAX_CHARACTERS = 12000
 MAX_MESSAGES = 256
 TIMEOUT_SECONDS = 45
+ALIGNMENT_TOLERANCE_SECONDS = 0.25
 # Even an explicitly enabled websockets DEBUG logger must never print frames or
 # headers containing care descriptions or the API credential.
 _quiet_logger = logging.Logger("pflegegeld.synthesis.transport")
@@ -55,10 +56,36 @@ class SpeechResponse(Model):
 
 
 class SynthesisUnavailable(Exception):
-    def __init__(self, detail="Speech playback is temporarily unavailable. Please read the displayed text.", status_code=503):
+    def __init__(self, detail="Speech playback is temporarily unavailable. Please read the displayed text.", status_code=503,
+                 code="unavailable"):
         self.status_code = status_code
         self.detail = detail
+        self.code = code if code in {"voice_plan", "billing", "access", "unavailable"} else "unavailable"
         super().__init__(detail)
+
+
+def _provider_failure(message: dict) -> SynthesisUnavailable:
+    """Map known error categories to fixed text; never echo a provider body."""
+    code = message.get("error")
+    if not isinstance(code, str):
+        return SynthesisUnavailable()
+    if code in {"payment_required", "insufficient_credits", "subscription_required"}:
+        explanation = message.get("message")
+        if isinstance(explanation, str):
+            explanation = explanation.lower()
+            if "free users" in explanation and "library voices" in explanation:
+                return SynthesisUnavailable(
+                    "The selected ElevenLabs library voice requires a paid plan for API use. "
+                    "Choose a voice available to your plan or check the server account's subscription.", code="voice_plan")
+        return SynthesisUnavailable(
+            "ElevenLabs requires payment or account credit for this voice. "
+            "Check the server account's subscription and credits.", code="billing")
+    if code in {"invalid_api_key", "missing_api_key", "missing_permissions", "insufficient_permissions",
+                "voice_access_denied", "model_access_denied", "unauthorized", "forbidden"}:
+        return SynthesisUnavailable(
+            "ElevenLabs speech credentials or voice access are unavailable. "
+            "Check the server API key's Text to Speech permission and selected voice.", code="access")
+    return SynthesisUnavailable()
 
 
 def tts_configured() -> bool:
@@ -69,7 +96,7 @@ def tts_configured() -> bool:
                 and find_spec("websockets") is not None)
 
 
-def _alignment(value, offset: float, chunk_seconds: float, previous_start: float):
+def _alignment(value, offset: float, previous_start: float):
     if not isinstance(value, dict):
         raise SynthesisUnavailable("Speech timing is unavailable. Please read the displayed text.")
     characters = value.get("chars")
@@ -84,7 +111,8 @@ def _alignment(value, offset: float, chunk_seconds: float, previous_start: float
         if (not isinstance(character, str) or len(character) != 1
                 or type(start) not in (float, int) or type(duration) not in (float, int)
                 or not math.isfinite(start) or not math.isfinite(duration)
-                or start < 0 or duration < 0 or start + duration > (chunk_seconds + 0.2) * 1000):
+                or start < 0 or duration < 0
+                or offset + (start + duration) / 1000 > MAX_SECONDS + ALIGNMENT_TOLERANCE_SECONDS):
             raise SynthesisUnavailable("Speech timing is unavailable. Please read the displayed text.")
         absolute_start = offset + start / 1000
         if absolute_start < previous_start:
@@ -105,15 +133,17 @@ def _spoken_key(text: str) -> str:
 async def synthesize_filtered(text: str, lang: Language) -> SpeechResponse:
     """Synthesize one already filtered utterance, never falling back to a model.
 
-PCM avoids codec buffering at turn boundaries and gives exact chunk offsets.
-The timestamp arrays from each chunk are relative to that chunk's audio.
-"""
+    PCM avoids codec buffering at turn boundaries. Dialogue alignment segments
+    have their own relative clocks and can arrive after several audio packets;
+    their duration is not the duration of the accompanying transport packet.
+    """
     if not tts_configured():
         raise SynthesisUnavailable("ElevenLabs speech playback is not configured. Please read the displayed text.")
     if not text.strip() or len(text) > MAX_TEXT or lang not in ("de", "en"):
         raise SynthesisUnavailable("This speech message is too long or empty. Please read the displayed text.")
     pcm = bytearray()
     characters, starts, ends = [], [], []
+    alignment_offset = 0.0
     final = False
     try:
         from websockets.asyncio.client import connect
@@ -132,8 +162,10 @@ The timestamp arrays from each chunk are relative to that chunk's audio.
                     if not isinstance(raw, str):
                         raise SynthesisUnavailable()
                     message = json.loads(raw)
-                    if not isinstance(message, dict) or any(key in message for key in ("error", "error_message", "detail")):
+                    if not isinstance(message, dict):
                         raise SynthesisUnavailable()
+                    if any(key in message for key in ("error", "error_message", "detail")):
+                        raise _provider_failure(message)
                     encoded = message.get("audio")
                     if encoded is not None:
                         if not isinstance(encoded, str) or len(encoded) > MAX_AUDIO_BYTES * 2:
@@ -141,24 +173,27 @@ The timestamp arrays from each chunk are relative to that chunk's audio.
                         chunk = base64.b64decode(encoded, validate=True)
                         if len(chunk) % 2 or len(pcm) + len(chunk) > MAX_AUDIO_BYTES:
                             raise SynthesisUnavailable()
-                        offset, duration = len(pcm) / (SAMPLE_RATE * 2), len(chunk) / (SAMPLE_RATE * 2)
-                        if chunk:
-                            # Audio-only chunks (for example leading silence)
-                            # are valid. Their PCM still advances the next
-                            # chunk's clock; no character timing is fabricated.
-                            if message.get("alignment") is not None:
-                                chunk_chars, chunk_starts, chunk_ends = _alignment(
-                                    message["alignment"], offset, duration, starts[-1] if starts else 0)
-                                if len(characters) + len(chunk_chars) > MAX_CHARACTERS:
-                                    raise SynthesisUnavailable()
-                                characters.extend(chunk_chars)
-                                starts.extend(chunk_starts)
-                                ends.extend(chunk_ends)
-                            pcm.extend(chunk)
+                        pcm.extend(chunk)
+                    # Audio packet boundaries are independent of the model's
+                    # timed segments. An audio-only packet can contain speech
+                    # whose alignment arrives later, even without more audio.
+                    if message.get("alignment") is not None:
+                        segment_chars, segment_starts, segment_ends = _alignment(
+                            message["alignment"], alignment_offset, starts[-1] if starts else 0)
+                        if len(characters) + len(segment_chars) > MAX_CHARACTERS:
+                            raise SynthesisUnavailable()
+                        characters.extend(segment_chars)
+                        starts.extend(segment_starts)
+                        ends.extend(segment_ends)
+                        if segment_ends:
+                            alignment_offset = max(segment_ends)
                     if message.get("is_final") is True:
                         final = True
                         break
         if not final or not pcm or not characters or not "".join(characters).strip():
+            raise SynthesisUnavailable("Speech timing is unavailable. Please read the displayed text.")
+        audio_seconds = len(pcm) / (SAMPLE_RATE * 2)
+        if max(ends) > audio_seconds + ALIGNMENT_TOLERANCE_SECONDS:
             raise SynthesisUnavailable("Speech timing is unavailable. Please read the displayed text.")
         spoken_text = "".join(characters)
         if _spoken_key(spoken_text) != _spoken_key(text):
@@ -186,7 +221,10 @@ The timestamp arrays from each chunk are relative to that chunk's audio.
         # URLs, headers, or credentials. Never return or log their representation.
         status = getattr(getattr(error, "response", None), "status_code", None)
         if status in (401, 403):
-            raise SynthesisUnavailable("ElevenLabs speech credentials or access are unavailable. Please read the displayed text.") from None
+            raise SynthesisUnavailable("ElevenLabs speech credentials or access are unavailable. Please read the displayed text.",
+                                      code="access") from None
+        if status == 402:
+            raise _provider_failure({"error": "payment_required"}) from None
         if status == 429:
             raise SynthesisUnavailable("The speech service's usage limit has been reached. Please read the displayed text.") from None
         raise SynthesisUnavailable() from None

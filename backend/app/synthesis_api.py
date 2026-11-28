@@ -61,7 +61,8 @@ async def speech(session_id: str, req: SpeechRequest, request: Request, token: T
         raise HTTPException(error.status_code, error.detail, headers={
             **NO_STORE, "X-Privacy-Status": "blocked" if error.status_code == 422 else "unavailable"}) from None
     except SynthesisUnavailable as error:
-        raise HTTPException(error.status_code, error.detail, headers=NO_STORE) from None
+        raise HTTPException(error.status_code, error.detail, headers={
+            **NO_STORE, "X-Speech-Status": error.code}) from None
     except assessment.AssessmentError as error:
         raise HTTPException(error.status_code, error.detail, headers=NO_STORE) from None
     finally:
