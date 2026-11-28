@@ -322,7 +322,7 @@ def test_pdf_matches_only_completed_reviewed_facts_and_includes_unknowns():
     text = _pdf_text(pdf)
     assert b"No direct observation" in text
     assert b"Fictional observation: manages independently." in text
-    assert b"No hours or level calculation" in text
+    assert b"Estimated care need" in text and b"hours per month" in text
     assert b"Unknown information does not mean no care need" in text
     assert all(answer.confirmed for answer in snapshot.answers.values())
 
