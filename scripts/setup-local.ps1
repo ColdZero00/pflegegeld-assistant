@@ -99,6 +99,14 @@ if (-not $SkipOllama) {
     Done "Ollama ready with $Model (it uses your NVIDIA GPU automatically)."
 }
 
+# ---------------------------------------------------------------- 3b. cloudflared (phone link)
+Step 'cloudflared for the HTTPS phone link'
+$hasTunnel = (Get-Command cloudflared.exe -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath (Join-Path $root '.tools\cloudflared.exe'))
+if (-not $hasTunnel -and (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+    try { Run winget.exe install --id Cloudflare.cloudflared --accept-source-agreements --accept-package-agreements --silent; Done 'cloudflared installed (open a new terminal before start-laptop.ps1).' }
+    catch { Write-Host '    cloudflared could not be installed; the phone link needs it (see docs/11-laptop-hosting.md).' -ForegroundColor Yellow }
+} else { Done 'cloudflared available.' }
+
 # ---------------------------------------------------------------- 4. Models
 Step 'Local models (Whisper, Piper voices, Privacy Filter)'
 # All models are public: never send a stored (possibly expired) Hugging Face login.

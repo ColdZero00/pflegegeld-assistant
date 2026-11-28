@@ -1,0 +1,94 @@
+# How the Pflegegeld Assistant works
+
+A one-page technical overview for teammates, reviewers and AI coding agents. Commands are in [16-commands.md](16-commands.md).
+
+## Purpose
+
+Families in Austria apply for Pflegegeld (care allowance). An assessor visits for 30-60 minutes and sets the level from the monthly care hours. Families often forget things during that visit (night help, medication, bad days), so the level comes out too low.
+
+The assistant interviews the family beforehand, by voice or text. It records only what they confirm, estimates the care hours with the official reference values, and produces a PDF to take to the visit.
+
+**It prepares, it does not decide.** Every screen and the report say this.
+
+## The flow
+
+```text
+Start (consent) -> "ready?" (decided locally, no AI)
+  -> 8 questions in 2 sections, one short question per turn
+       answer by voice (recorded in the browser) or by typing
+       -> speech-to-text -> privacy filter -> chat model proposes facts
+       -> backend validates and stores them in RAM, then asks the next missing item
+  -> section review after each section: user confirms or repeats questions
+  -> estimate (hours, band, official level) + PDF report + delete session
+```
+
+The **backend owns the interview**. The AI may only propose facts and phrase one question. It can never move to the next question, approve a section, set hours or finish the report.
+
+## Components
+
+| Part | Code | Notes |
+|---|---|---|
+| Frontend | `frontend/src/AssessmentApp.tsx` (voice conversation), `FormAssessmentApp.tsx` (typed form, `/?demo=forms`), `EstimateCard.tsx` | React + Vite + TypeScript. Served by FastAPI after `npm run build` |
+| Interview state | `backend/app/assessment.py` | 8 questions (`SECTIONS`), required fields, phases, revisions, review/repeat, RAM sessions with expiry |
+| Data contract | `backend/app/assessment_models.py` | `Facts`, `Answer`, `SessionSnapshot`. Mirrored in `frontend/src/assessmentTypes.ts` |
+| Conversation | `backend/app/conversation.py` | Prompt, one tool call per turn, tolerant parsing, follow-up questions, readiness detection |
+| Chat providers | `backend/app/chat_providers.py` | OpenAI, Claude, or a local OpenAI-compatible server (Ollama + Qwen) |
+| Speech-to-text | `backend/app/transcription.py` | Local faster-whisper or OpenAI |
+| Voice | `backend/app/synthesis.py`, `voice_providers.py` | ElevenLabs (exact letter timing), OpenAI TTS or Piper (approximate timing), or the browser's voice |
+| Privacy | `backend/app/privacy_guard.py`, `privacy.py` | Local OpenAI Privacy Filter before every external call; pattern masking for local calls |
+| Rules | `rules/einstv.yaml`, `backend/app/assessment_rules.py` | Official hours per activity, question mapping, bands. **Plain code, no AI** |
+| Report | `backend/app/assessment_report.py` | PDF in RAM: estimate, overview, notes for the assessor, details, checklist, care diary |
+| Sharing | `scripts/start-laptop.ps1`, `share-local.ps1`, `backend/app/sharing.py` | Cloudflare HTTPS tunnel plus an invitation token, for phones and teammates |
+| Legacy demo | `backend/app/engine.py`, `api.py`, `report.py`, `frontend/src/App.tsx` | The first card prototype at `/?demo=legacy` |
+
+## AI profiles
+
+Set in `.env` as `AI_PROFILE`, or per run with `-AiProfile`. Details are in [13-ai-profiles.md](13-ai-profiles.md).
+
+| Profile | Chat | Speech-to-text | Voice |
+|---|---|---|---|
+| `api` | OpenAI | OpenAI | ElevenLabs |
+| `hybrid` (default) | OpenAI | local Whisper | ElevenLabs |
+| `local` | Ollama + Qwen (`qwen3:8b`) | local Whisper | Piper |
+
+Each part can be overridden: `CHAT_PROVIDER=anthropic|openai|local`, `STT_PROVIDER`, `TTS_PROVIDER=elevenlabs|openai|piper|browser`. `/api/health` shows what is active.
+
+## Questions, rules and the estimate
+
+There are 8 questions: dressing, washing, medication, toilet and incontinence, meals (cooking and eating), moving in the home, household (5 tasks), and supervision with a yes/no **medical** dementia finding.
+
+- **Only confirmed answers count.** A daily help need gets the fixed official value (Einstufungsverordnung). Help only on some days, or unknown answers, become notes for the assessor.
+- **The total maps to 4 bands:** no Pflegegeld, levels 1-2, levels 3-4, level 4+. The exact level and amount are shown in small print.
+
+Full table and demo case: [14-rules-and-levels.md](14-rules-and-levels.md). The rule values are not yet confirmed by a domain expert (`meta.verified: false`).
+
+## Privacy model
+
+- **Storage:** sessions live only in RAM and expire (30 minutes). There is no database, and no audio files, transcripts or logs of user text.
+- **External services** (OpenAI, Claude, ElevenLabs): text first passes the **local** OpenAI Privacy Filter. The request is blocked if the filter is missing or unsure.
+- **Local services:** text never leaves the laptop. Only pattern masking runs (phone and insurance numbers, e-mails).
+- **Known gap:** in the `api` profile, voice recordings go to OpenAI as audio, which cannot be text-filtered. Use fictional cases only.
+- **Sharing:** the Cloudflare tunnel relays all traffic, including audio, and is protected by a per-run invitation token.
+
+## API (under `/api/assessment`)
+
+| Route | What it does |
+|---|---|
+| `GET /config` | Questions plus the availability flags `assistant_available`, `speech_available`, `tts_available`, and the active providers |
+| `POST /start` | Creates a session (`consent: true` required). Returns a bearer token |
+| `POST /{id}/ready`, `POST /{id}/turn`, `POST /{id}/audio-turn` | Conversation turns |
+| `POST /{id}/answer`, `POST /{id}/unknown` | Typed form |
+| `POST /{id}/confirm-section`, `POST /{id}/repeat-section` | Section review |
+| `POST /{id}/speech` | Assistant voice |
+| `POST /{id}/language` | Switch DE/EN |
+| `GET /{id}/estimate` | Hours, band and level from confirmed answers |
+| `GET /{id}/report` | The PDF |
+| `DELETE /{id}` | Ends and deletes the session |
+
+Every command carries a `revision` and a `command_id`, so retries and stale requests are rejected safely.
+
+## Tests
+
+- **Backend:** `pytest` in `backend/tests`, 225 tests. They cover the interview gates, privacy routing, every provider protocol (mocked), rules and bands, the PDF and the demo case.
+- **Frontend:** checks for the speech, recorder and playback logic.
+- **CI:** runs both, plus a Windows syntax check of all PowerShell scripts.

@@ -6,6 +6,18 @@ A voice assistant that helps families **prepare for the Pflegegeld assessment vi
 
 > **Principle:** we don't decide anything. The assessor and the PVA decide. This is a preparation aid.
 
+## Start here
+
+| I want to | Read |
+|---|---|
+| Run it (laptop, phone, profiles, tests) | [docs/16-commands.md](docs/16-commands.md) |
+| Understand how it works | [docs/15-how-it-works.md](docs/15-how-it-works.md) |
+| Change code with an AI coding agent | [AGENTS.md](AGENTS.md) |
+| Rules, questions and levels | [docs/14-rules-and-levels.md](docs/14-rules-and-levels.md) |
+| AI profiles (api / hybrid / local) | [docs/13-ai-profiles.md](docs/13-ai-profiles.md) |
+
+Fastest path on Windows: `.\scripts\setup-local.ps1` once, then `.\scripts\run-local.ps1 -AiProfile local` and open http://127.0.0.1:8000. For a phone: `.\scripts\start-laptop.ps1 -Port 8010 -AiProfile local` and open the printed `https://...trycloudflare.com#invite=...` link.
+
 ## How it works
 
 1. Tap the single **Start a conversation** button. The assistant asks whether you are ready, waits for your reply, then speaks one question at a time. Letters fade in with the spoken audio. The interview covers **8 questions in two sections** (personal care, everyday support), in German or English.

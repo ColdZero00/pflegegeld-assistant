@@ -1,0 +1,36 @@
+# Guide for AI coding agents (and new teammates)
+
+Read this before changing code. Architecture: [docs/15-how-it-works.md](docs/15-how-it-works.md). Commands: [docs/16-commands.md](docs/16-commands.md).
+
+## What this is
+
+A voice/text assistant that helps Austrian families prepare for the Pflegegeld (care allowance) assessment visit. FastAPI backend (`backend/app`), React + Vite frontend (`frontend/src`), rule data (`rules/`).
+
+## Invariants: do not break these
+
+1. **No AI arithmetic.** Hours, bands and levels come only from `backend/app/assessment_rules.py` and `rules/einstv.yaml`. Never let a model compute or decide them.
+2. **The backend owns the interview.** Models only propose facts and phrase one question. Phase changes, section approval and report generation are explicit user actions validated in `assessment.py`.
+3. **Privacy gate.** Any text sent to an external provider goes through `sanitize_for_external` (local OpenAI Privacy Filter). Local providers use `mask_local`. Never log user text, transcripts or audio. Never store sessions outside RAM.
+4. **Only confirmed answers count** in the estimate and the report.
+5. **Wording:** "estimate", "in the range of level X", "preparation aid". Never "you qualify" or "you will get".
+6. **Fictional data only.** Tests and demos use invented cases (`demo/case_maria.json`).
+
+## Where to change what
+
+| Change | Files | Also update |
+|---|---|---|
+| A question, its wording or sub-steps | `backend/app/assessment.py` (`SECTIONS`) | `conversation.py` `_FOLLOW_UPS`, `rules/einstv.yaml` `questions`, frontend labels in `FormAssessmentApp.tsx` / `voiceCopy.ts`, `assessment_report.py` `TASK_LABELS` |
+| Hours, bands, levels | `rules/einstv.yaml` | `rules/SOURCES.md`, `demo/case_maria.json` + `backend/tests/test_assessment_rules.py` if demo numbers change |
+| A fact field | `assessment_models.py` `Facts` | `frontend/src/assessmentTypes.ts`, `missing_fields()` in `assessment.py` |
+| A chat/voice/speech provider | `chat_providers.py`, `voice_providers.py`, `transcription.py`, `config.py` | `.env.example`, `docs/13-ai-profiles.md`, `tests/test_providers.py` |
+| Prompt behaviour | `conversation.py` `INSTRUCTIONS` | Run a real turn with `scripts/diagnose_local_llm.py` when using a local model |
+| Report layout | `assessment_report.py` | Check visually with `scripts/render_sample_report.py` |
+
+## Working rules
+
+- **Run before every push:** `pytest -q` in `backend/`, plus `npm test` and `npm run build` in `frontend/`. CI runs the same, plus a PowerShell syntax check.
+- **Tool schema for models:** `conversation.tool_schema()` (flat, no `$ref`). Small local models fail on nested schemas.
+- **Model output is untrusted.** `_parse_proposal` keeps valid facts and drops invalid ones. The backend still validates everything.
+- **PowerShell scripts must work in Windows PowerShell 5.1.** Run native programs through `Run` in `setup-local.ps1`, or set `$ErrorActionPreference = 'Continue'` around them, because stderr output is otherwise fatal.
+- **Secrets:** never commit `.env`, keys or model files (`.models/` is ignored).
+- **Ownership:** see `CONTRIBUTING.md`. Discuss contract changes (`assessment_models.py` and `assessmentTypes.ts`) with the team.
