@@ -411,6 +411,8 @@ def test_asr_errors_are_safe_and_no_provider_is_called(client, monkeypatch):
 def test_silence_and_unintelligible_speech_are_distinguished(monkeypatch, segments, reason):
     monkeypatch.setattr(speech, "_checkpoint", lambda: Path("synthetic-local-model"))
     monkeypatch.setattr(speech, "_decode", lambda _: [0.0])
+    # Isolate decoder-segment handling from the separately tested pre-model VAD.
+    monkeypatch.setattr(speech, "_speech_seconds", lambda _: 1.0)
     monkeypatch.setattr(speech, "_get_model", lambda: SimpleNamespace(transcribe=lambda *_, **__: (iter(segments), None)))
     with pytest.raises(AssessmentError) as error:
         speech.transcribe_audio(b"synthetic", "en")

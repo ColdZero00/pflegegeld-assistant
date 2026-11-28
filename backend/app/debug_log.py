@@ -32,7 +32,7 @@ _logger_path = None
 _dropped = 0
 
 # Explicit keys stop accidental logging of arbitrary patient-derived fields.
-_NUMBERS = frozenset("""audio_bytes audio_seconds speech_audio_seconds speech_characters
+_NUMBERS = frozenset("""audio_bytes audio_seconds speech_seconds speech_audio_seconds speech_characters
  elevenlabs_connect_ms elevenlabs_first_audio_ms elevenlabs_total_ms elevenlabs_after_send_ms
  elevenlabs_last_audio_ms elevenlabs_chunks chat_attempts attempt prompt_tokens completion_tokens
  openai_prompt_tokens openai_completion_tokens ollama_load_ms ollama_prompt_ms ollama_eval_ms

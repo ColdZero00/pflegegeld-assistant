@@ -12,7 +12,7 @@ const compiled = ts.transpileModule(source, {
 
 function harness(options = {}) {
   const state = { values: [], cleanups: [], devices: [], streams: [], contexts: [], attempts: [],
-    intervals: new Map(), timeouts: new Map(), now: 1000, amplitude: 0, timerId: 0, mediaRequests: 0 };
+    intervals: new Map(), timeouts: new Map(), now: 1000, amplitude: 0, timerId: 0, mediaRequests: 0, events: [] };
   const makeStream = () => {
     const track = { stops: 0, stop() { this.stops++; } };
     const stream = { getTracks: () => [track], track };
@@ -37,7 +37,7 @@ function harness(options = {}) {
     end() { this.onstop?.(); }
   }
   class Audio {
-    constructor() { this.closed = 0; state.contexts.push(this); }
+    constructor() { this.closed = 0; this.state = options.contextState ?? 'running'; state.contexts.push(this); }
     close() { this.closed++; return Promise.resolve(); }
     resume() { return Promise.resolve(); }
     createMediaStreamSource() { return { connect() {} }; }
@@ -66,7 +66,7 @@ function harness(options = {}) {
   const moduleMock = { exports: {} };
   vm.runInNewContext(compiled, {
     require(name) {
-      if (name === './debugLog') return { currentInteraction: () => null, logEvent() {}, timingNow: () => state.now };
+      if (name === './debugLog') return { currentInteraction: () => null, logEvent: event => state.events.push(event), timingNow: () => state.now };
       assert.equal(name, 'react'); return react;
     },
     module: moduleMock, exports: moduleMock.exports,
@@ -78,6 +78,32 @@ function harness(options = {}) {
 }
 
 (async () => {
+  // Colleague's silence gate must suppress only measured silence; quiet speech or
+  // unavailable/suspended measurement still reaches server-side recognition.
+  for (const sample of [
+    { amplitude: 0, silent: true }, { amplitude: 0.008, silent: false },
+    { amplitude: 0, contextState: 'suspended', silent: false }, { amplitude: 0, audio: false, silent: false },
+  ]) {
+    const check = harness(sample), blobs = [];
+    let silent = 0;
+    await check.hook.start(blob => blobs.push(blob), { onSilent: () => { silent++; } });
+    check.state.amplitude = sample.amplitude;
+    for (let i = 0; i < 6; i++) {
+      check.state.now += 100;
+      [...check.state.intervals.values()].forEach(timer => timer.callback());
+    }
+    check.state.devices[0].data(); check.hook.finish(); check.state.devices[0].end();
+    assert.equal(silent, sample.silent ? 1 : 0);
+    assert.equal(blobs.length, sample.silent ? 0 : 1);
+    assert.equal(check.state.streams[0].track.stops, 1);
+    if (sample.silent) {
+      const event = check.state.events.find(event => event.name === 'recording_silent');
+      assert.equal(event.counts.max_level_permille, 0);
+      const vocabulary = require('../../shared/timing-vocabulary.json');
+      assert.ok(vocabulary.names.includes(event.name));
+      assert.ok(Object.keys(event.counts).every(key => vocabulary.counts.includes(key)));
+    }
+  }
   // The browser captures into RAM, hands over a supported Blob once after the
   // final recorder event, and releases microphone/context/timers first.
   const { hook, state } = harness();

@@ -51,7 +51,7 @@ if [ ! -f .env ]; then
   set_env PRIVACY_FILTER_DEVICE cpu
   set_env FAST_LLM_MODEL ""          # no Ollama on the server: rules + answer bank, then the API model
   set_env DEMO_ACCESS_TOKEN "$TOKEN"
-  set_env SESSION_LOG true           # test sessions with invented answers only
+  # Discussion contents are never logged; the old SESSION_LOG option is ignored.
 fi
 chmod 600 .env
 

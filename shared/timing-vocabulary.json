@@ -47,6 +47,7 @@
     "recording_cancel",
     "recording_error",
     "recording_ready",
+    "recording_silent",
     "recording_started",
     "recording_stop",
     "repeat-section",
@@ -250,6 +251,7 @@
   ],
   "counts": [
     "audio_bytes",
+    "max_level_permille",
     "button",
     "decoded_bytes",
     "download_bytes",

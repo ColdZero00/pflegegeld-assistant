@@ -69,6 +69,9 @@ that status, and server notes record only `stream_status` and `stream_failure`. 
 report identifies this case without logging the transcript or error response content.
 Engine statistics use that application status too, so an HTTP 200 cannot hide a failed answer.
 
+Silence rejection records only numeric measurements: server `speech_seconds` and browser
+`recording_silent` with `audio_bytes` and `max_level_permille`. Neither contains audio or text.
+
 ## Records and correlation
 
 The single JSONL file is logs/timing.jsonl, ignored by Git, with 5 MiB rotation and three backups.

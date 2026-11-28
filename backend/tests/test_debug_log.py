@@ -47,6 +47,7 @@ def test_audio_turn_logs_each_step_without_content(logged, monkeypatch):
 
     def transcribe(data, lang):
         with debug_log.step("asr_inference"):
+            debug_log.note(speech_seconds=1.25)
             return "Alice needs synthetic private help"
 
     def filter_text(text):
@@ -72,6 +73,7 @@ def test_audio_turn_logs_each_step_without_content(logged, monkeypatch):
     for name in ("upload", "asr", "asr_inference", "conversation", "privacy_filter", "openai"):
         assert name in names
     assert entry["notes"]["audio_bytes"] == len(b"synthetic audio")
+    assert entry["notes"]["speech_seconds"] == 1.25
     text = path.read_text(encoding="utf-8")
     for secret in ("Alice", "synthetic private", "PRIVATE_PERSON", created["access_token"], created["session"]["id"]):
         assert secret not in text
