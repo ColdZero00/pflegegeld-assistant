@@ -44,7 +44,7 @@ def test_pre_ready_questions_cannot_save_model_facts(interview, monkeypatch):
     assert result.json()["session"]["answers"] == {}
     assert result.json()["session"]["revision"] == 0
     assert result.json()["reply"].endswith(ASK_SUBJECT)
-    assert result.json()["redacted_text"] == ""
+    assert result.json()["redacted_text"] == "How does this work?"
 
 
 @pytest.mark.parametrize("lang,text,subject,expected", [
@@ -73,7 +73,7 @@ def test_opening_answer_chooses_who_the_interview_is_about(interview, monkeypatc
     assert body["session"]["subject"] == subject and body["session"]["answers"] == {}
     # A short, friendly introduction comes before the first question.
     assert body["reply"].endswith(" " + expected) and body["reply"].startswith(("Danke!", "Thank you!"))
-    assert body["redacted_text"] == ""
+    assert body["redacted_text"] == text
     # The question list the browser shows is phrased the same way.
     shown = body["session"]["sections"][0]["questions"][0]["prompt"][lang]
     assert shown == expected
@@ -110,7 +110,9 @@ def test_opening_waits_for_a_clear_answer_and_omits_private_input(interview, mon
     body = result.json()
     assert body["session"]["phase"] == "awaiting_ready" and body["session"]["answers"] == {}
     assert body["session"]["revision"] == 0 and body["reply"] == expected
-    assert body["redacted_text"] == "" and "Alice" not in result.text
+    assert "Alice" not in result.text
+    if text in {"Not yet.", "No", "Wait a moment please"}:
+        assert body["redacted_text"] == text
 
 
 def _start(client, session, headers, text):

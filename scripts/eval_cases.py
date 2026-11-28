@@ -214,9 +214,6 @@ def main():
     # Own timing log: the website server may hold logs/timing.jsonl open (Windows can't rotate it).
     settings.debug_log_path = f"logs/eval/{stamp}/timing.jsonl"
     settings.debug_timing_console = False
-    # The runner's own answer log (fictional answers) for analysing the run afterwards.
-    settings.session_log = True
-    settings.session_log_dir = str(ROOT / "logs" / "eval" / stamp)
 
     print(f"{'case':5} {'target':>6} {'gold':>9} {'agent':>11}  {'ok':3} {'time':>6}  engines / differences")
     rows = []
@@ -240,7 +237,8 @@ def main():
                "gold_hours": gold.total_hours, "agent_level": agent_level,
                "agent_hours": got["total_hours"] if got else None, "ok": agent_level == target,
                "seconds": outcome["seconds"], "engines": engine_counts, "differences": differences,
-               "completed": outcome["completed"], "turns": outcome["turns"]}
+               "completed": outcome["completed"],
+               "turns": [{key: turn[key] for key in ("question_id", "status", "ms")} for turn in outcome["turns"]]}
         rows.append(row)
         flag = "✓" if row["ok"] else "✗"
         gold_note = "" if row["gold_level"] == target else "  (gold gives a different level: fix the case)"

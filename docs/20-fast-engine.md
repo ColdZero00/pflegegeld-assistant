@@ -103,7 +103,8 @@ oneself and about a relative. Each case has gold facts; their hours give the tar
 
 The runner sends the answers as text turns (no screen, no voice), answers follow-ups from the case,
 confirms both sections and compares the estimate: level right, hours within 15 h of gold, the
-engines used, and every activity where the recorded ability differs from gold. Reports (fictional case answers only) go to
+engines used, and every activity where the recorded ability differs from gold. Reports contain
+case IDs, scores and per-turn timings/statuses, without questions, answer text or model replies, and go to
 `logs/eval/report-*.json`; which tier decided each answer is recorded in the runner itself, nothing
 from real conversations is written to disk. With Qwen 8B locally,
 all 15 cases take roughly 20–40 minutes; start with a few cases.

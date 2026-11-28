@@ -7,9 +7,6 @@ import app.conversation as conversation
 
 @pytest.fixture(autouse=True)
 def _no_background_preparation(monkeypatch, tmp_path):
-    # Answer logs (opt-in) of test runs go to a temporary folder, never into the repository.
-    monkeypatch.setattr(settings, "session_log", False)
-    monkeypatch.setattr(settings, "session_log_dir", str(tmp_path / "sessions"))
     # The fast path is tested in test_fast_path.py; other tests exercise the big-model path.
     monkeypatch.setattr(settings, "fast_engine", False)
 

@@ -5,7 +5,7 @@ import { summarizeAnswer, voiceCopy } from "./voiceCopy";
 /** One entry of the visible conversation. Cards show the live answer of a question. */
 export type ChatItem =
   | { id: number; kind: "ask"; text: string }
-  | { id: number; kind: "say"; text: string }
+  | { id: number; kind: "say"; text: string; pending?: boolean; failed?: boolean }
   | { id: number; kind: "card"; questionId: string };
 
 /** A card is right by default; the person can only mark it to be talked through again. */
@@ -71,7 +71,8 @@ export function ChatLog({ items, session, lang, decisions, onDecide, typing, spe
     {items.map((item) => item.kind === "card" ? (questions[item.questionId] &&
       <ActivityCard key={item.id} question={questions[item.questionId]} answer={session?.answers[item.questionId]} lang={lang}
         decision={decisions[item.questionId]} onDecide={(decision) => onDecide(item.questionId, decision)} locked={locked} />)
-      : <div key={item.id} className={`g-msg ${item.kind} ${item.id === speakingId ? "speaking" : ""}`}>
+      : <div key={item.id} className={`g-msg ${item.kind} ${item.id === speakingId ? "speaking" : ""} ${item.kind === "say" && item.pending ? "pending" : ""} ${item.kind === "say" && item.failed ? "failed" : ""}`}
+          aria-busy={item.kind === "say" && item.pending ? true : undefined}>
         {item.kind === "say" && <span className="g-who">{lang === "de" ? "Sie" : "You"}</span>}
         <span>{item.text}</span>
       </div>)}

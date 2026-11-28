@@ -1,7 +1,8 @@
 """Who the interview is about: the user themselves, or someone they care for.
 
-Answers are classified locally (never sent to a provider, never stored as text).
-Only the relationship key (e.g. "mother") is kept, never a name. The key decides
+Answers are classified locally and never sent to a provider. Safe opening phrases
+can be shown in the active chat; only the relationship key is kept in assessment facts,
+never a name. The key decides
 how every question is phrased: "How do you manage ...?" or "How does your
 mother manage ...?" / "Wie kommt Ihre Mutter ... zurecht?".
 """
@@ -121,6 +122,46 @@ def classify(text: str) -> SubjectAnswer:
     if _has(padded, _NO):
         return SubjectAnswer("no")
     return SubjectAnswer("unclear")
+
+
+# Exact vocabulary only, not a general redactor: an unrecognized word might be a name.
+# Unknown/private descriptions become a canonical subject summary instead of a raw echo.
+_DISPLAY_PHRASES = frozenset(normalize(phrase) for phrase in (
+    *_SELF, *_OTHER, *_NO, *_WEAK_SELF,
+    "about me", "for me", "it is about me", "it's about me", "it is me", "it's me",
+    "this is about me", "i myself", "i'm asking for myself", "i am asking for myself",
+    "über mich", "für mich", "um mich", "es geht um mich", "es geht um mich selbst", "ich bin es",
+    "yes", "yes definitely", "of course", "me of course", "ja", "gern", "gerne", "not yet", "wait a moment please",
+    "how does this work", "what is this about",
+)) | frozenset(normalize(prefix + keyword) for relation in RELATIONS.values() for keyword in relation.keywords
+              for prefix in ("", "my ", "about ", "about my ", "for my ", "i'm asking for my ",
+                             "meine ", "meinen ", "über meine ", "über meinen ", "es geht um ",
+                             "es geht um meine ", "es geht um meinen "))
+_DISPLAY_FILLERS = frozenset("um uh erm hm hmm well actually please äh ähm also ja yeah yes bitte genau".split())
+
+
+def answer_for_display(text: str, lang: str) -> str:
+    """Ephemeral opening feedback, without sending text out or exposing personal details."""
+    words = normalize(text).split()
+    ordinary_speech = len(text) <= 200 and bool(re.fullmatch(r"[A-Za-zÀ-ž\s.,!?;…'’\"()-]+", text))
+    if ordinary_speech and " ".join(words) in _DISPLAY_PHRASES:
+        return text.strip()
+    while words and words[0] in _DISPLAY_FILLERS:
+        words.pop(0)
+    while words and words[-1] in _DISPLAY_FILLERS:
+        words.pop()
+    if ordinary_speech and " ".join(words) in _DISPLAY_PHRASES:
+        return text.strip()
+    answer = classify(text)
+    if answer.kind == "self":
+        return "Über mich." if lang == "de" else "About me."
+    if answer.kind == "other":
+        relation = RELATIONS.get(answer.relation or "")
+        if relation:
+            phrase = relation.de_acc.replace("Ihre", "meine", 1)
+            return f"Über {phrase}." if lang == "de" else "About " + relation.en.replace("your ", "my ", 1) + "."
+        return "Über jemanden, den ich betreue." if lang == "de" else "About someone I care for."
+    return ""
 
 
 def relation_of(subject: Subject | None) -> Relation:

@@ -57,10 +57,14 @@ export default function AssessmentApp({ developer = false, onSession }: {
   const filler = useRef<{ timer: number; playing: Promise<void> | null } | null>(null);
   const fillerCount = useRef(0);
 
-  const push = useCallback((item: { kind: "ask" | "say"; text: string } | { kind: "card"; questionId: string }) => {
+  const push = useCallback((item: { kind: "ask" | "say"; text: string; pending?: boolean } | { kind: "card"; questionId: string }) => {
     const id = nextId.current++;
     setItems((list) => [...list, { ...item, id } as ChatItem]);
     return id;
+  }, []);
+  const completeAnswer = useCallback((id: number, message: string, failed = false) => {
+    setItems((list) => list.map((item) => item.id === id && item.kind === "say"
+      ? { ...item, text: message, pending: false, failed } : item));
   }, []);
   const accept = useCallback((next: AssessmentSession) => {
     if (access.current?.id !== next.id || (canonical.current && canonical.current.revision > next.revision)) return;
@@ -206,6 +210,7 @@ export default function AssessmentApp({ developer = false, onSession }: {
   // After an answer: speak the reply; at a section end ask the person to look over the cards.
   const afterTurn = async (next: AssessmentSession, reply: string) => {
     await stopFiller();
+    if (access.current?.id !== next.id || canonical.current?.revision !== next.revision) return;
     await narrate(next.phase === "section_review" ? t.reviewIntro : reply);
   };
 
@@ -309,17 +314,22 @@ export default function AssessmentApp({ developer = false, onSession }: {
     const timing = currentInteraction() ?? new Interaction("audio_answer");
     timing.mark("recorded");
     logEvent({ type: "speech", name: "recording", interaction_id: timing.id, counts: { audio_bytes: audio.size } });
+    // Reserve the user's chronological position before a slow request can play a filler.
+    const answerId = push({ kind: "say", text: t.transcribingAnswer, pending: true });
     startFiller();
     try {
       const result: ConversationTurn = await sendAudioTurn(current, recordedAt.revision, audio, controller.signal);
       if (access.current?.id !== current.id || operation.current !== work) return;
       timing.mark("reply_received");
       // The person's words as the server understood them (filtered transcript).
-      if (result.redacted_text) push({ kind: "say", text: result.redacted_text });
+      completeAnswer(answerId, result.redacted_text || t.answerReceived);
       accept(result.session); setText("");
       await afterTurn(result.session, result.reply);
     } catch (cause) {
-      if (access.current?.id === current.id && operation.current === work && !controller.signal.aborted) await handleError(cause);
+      if (access.current?.id === current.id && operation.current === work && !controller.signal.aborted) {
+        completeAnswer(answerId, t.answerNotProcessed, true);
+        await handleError(cause);
+      }
     } finally {
       if (upload.current === controller) upload.current = null;
       if (operation.current === work) { pending.current = false; setBusy(false); }

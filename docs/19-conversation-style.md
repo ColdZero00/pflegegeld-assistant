@@ -64,6 +64,13 @@ as unknown and move on (`POST /api/assessment/{id}/skip` with `kind` `skip` or `
 
 ## Content-free diagnostics
 
+Spoken answers reserve their own chat bubble immediately after recording, before a waiting
+phrase or reply can appear. The returned display transcript updates that bubble in place.
+The opening returns short, safe phrases such as "Um, myself" locally; descriptions containing
+names or other free-form details use a non-identifying subject summary. Empty protected
+display text and recognition failures leave explicit feedback instead of hiding the answer.
+These messages exist in the active UI session only and work with timing logging disabled.
+
 Conversation-content logging has been removed. Questions, answers, transcripts, facts and replies
 stay in the active UI/RAM session and are never written to logs or exported as a diagnostic CSV.
 The old SESSION_LOG flag and /api/debug/sessions/{id}/log endpoint no longer enable content capture.
