@@ -31,6 +31,7 @@ export interface Facts {
   aids?: string | null;
   unknown_reason?: string | null;
   tasks?: Record<string, Ability> | null;
+  diagnosed_dementia?: boolean | null;
 }
 
 export interface AssessmentAnswer {
@@ -83,4 +84,22 @@ export interface ConversationTurn {
   reply: string;
   redacted_text: string;
   privacy_redacted: boolean;
+}
+
+// Deterministic care-hours estimate (backend/app/assessment_rules.py). Never computed by AI.
+export interface CareEstimate {
+  total_hours: number;
+  band: { id: "A" | "B" | "C" | "D"; label: string; levels: string };
+  official_level: number;
+  amount_eur: number | null;
+  beyond_level_4: boolean;
+  beyond_note: string | null;
+  subsidy_possible: boolean;
+  subsidy_text: string | null;
+  thresholds: number[];
+  lines: { question_id: string; activity_id: string; label: string; hours: number; source: string }[];
+  notes: { question_id: string; label: string; kind: string; text: string }[];
+  counted_questions: number;
+  rules_verified: boolean;
+  disclaimer: string;
 }

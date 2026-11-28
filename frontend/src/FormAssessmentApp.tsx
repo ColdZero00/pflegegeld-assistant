@@ -9,6 +9,7 @@ import type {
   AssessmentSession, Facts, Frequency, Language, SessionAccess, Source,
 } from "./assessmentTypes";
 import { useLocalSpeech } from "./useLocalSpeech";
+import { EstimateCard } from "./EstimateCard";
 import "./assessment.css";
 
 const words = {
@@ -44,7 +45,8 @@ const words = {
     pendingReview: "Noch zu bestätigen", confirmed: "Bestätigt", edit: "Korrigieren", applyEdit: "Korrektur übernehmen", cancel: "Abbrechen", unsavedEdit: "Bitte übernehmen oder verwerfen Sie die offene Korrektur.",
     edited: "Korrigiert", confirmNext: "Bestätigen & weiter", confirmFinish: "Bestätigen & Bericht erstellen", sourceQuote: "Berichtete Aussage",
     completedTitle: "Ihre Angaben sind zusammengestellt.", completedIntro: "Beide Abschnitte sind geprüft. Der Bericht enthält die bestätigten Beobachtungen und kennzeichnet offene Fragen.",
-    reportNote: "Diese Demo umfasst nur sechs Tätigkeiten. Teilhilfe, unbekannte Angaben und rechtliche Sonderfälle erlauben daraus keine vollständige Stundenberechnung oder Pflegegeldstufe. Das Regelwerk ist noch nicht fachlich validiert.",
+    reportNote: "Die Schätzung zählt nur bestätigte, regelmäßige Hilfe mit den Richtwerten der Einstufungsverordnung. Acht Fragen decken nicht jeden Sonderfall ab; die Einstufung trifft die Begutachtung.",
+    dementia: "Ärztlich festgestellte Demenz oder schwere psychische Beeinträchtigung?",
     download: "Bericht als PDF herunterladen", downloaded: "Der PDF-Bericht wurde heruntergeladen.", reviewAll: "Bestätigte Angaben ansehen",
     deleted: "Die Sitzung wurde beendet und die Angaben aus der Anwendung entfernt. Bereits heruntergeladene PDFs bleiben auf Ihrem Gerät.",
     expired: "Die Sitzung ist abgelaufen oder nicht mehr verfügbar. Starten Sie bei Bedarf erneut.",
@@ -94,7 +96,8 @@ const words = {
     pendingReview: "Awaiting your confirmation", confirmed: "Confirmed", edit: "Correct", applyEdit: "Apply correction", cancel: "Cancel", unsavedEdit: "Please apply or cancel the open correction first.",
     edited: "Corrected", confirmNext: "Confirm & continue", confirmFinish: "Confirm & create report", sourceQuote: "Reported statement",
     completedTitle: "Your observations are ready.", completedIntro: "Both sections have been reviewed. Your report includes confirmed observations and clearly marks unanswered questions.",
-    reportNote: "This demo covers six activities only. Partial assistance, unknown facts and special legal conditions mean it cannot determine complete care hours or a care allowance level. The rules have not yet been professionally validated.",
+    reportNote: "The estimate counts only confirmed, regular help using the reference values of the Einstufungsverordnung. Eight questions do not cover every special case; the assessment decides the level.",
+    dementia: "Medically diagnosed dementia or severe psychological impairment?",
     download: "Download the PDF report", downloaded: "Your PDF report has been downloaded.", reviewAll: "View confirmed observations",
     deleted: "The session has ended and its information was removed from the application. PDFs you already downloaded remain on your device.",
     expired: "This session has expired or is no longer available. You can start a new session.",
@@ -149,6 +152,14 @@ const taskLabels: Record<string, { de: string; en: string }> = {
   obtain_necessities: { de: "Notwendige Dinge besorgen", en: "Obtain necessities" },
   carry_groceries: { de: "Einkäufe nach Hause bringen", en: "Carry groceries home" },
   carry_purchases: { de: "Einkäufe nach Hause bringen", en: "Carry purchases home" },
+  use_toilet: { de: "Toilette benutzen", en: "Use the toilet" },
+  incontinence_care: { de: "Versorgung bei Inkontinenz", en: "Incontinence care" },
+  eat_meal: { de: "Selbstständig essen", en: "Eat on their own" },
+  clean_home: { de: "Wohnung reinigen", en: "Clean the home" },
+  laundry: { de: "Wäsche waschen", en: "Do the laundry" },
+  heating: { de: "Wohnung heizen", en: "Heat the home" },
+  go_outside: { de: "Außer Haus gehen (z. B. Arzt)", en: "Go out (e.g. doctor)" },
+  stay_safe_alone: { de: "Sicher allein bleiben", en: "Stay safely alone" },
 };
 
 function Icon({ name, size = 20 }: { name: "leaf" | "mic" | "arrow" | "check" | "shield" | "download" | "stop"; size?: number }) {
@@ -214,6 +225,12 @@ function FactsForm({ question, initial, lang, busy, onSave, onCancel, review = f
           <option value="">{t.choose}</option><option value="true">{t.yes}</option><option value="false">{t.no}</option>
         </select>
       </label>)}
+      {question.id === "supervision" && <label>
+        <span className="field-label">{t.dementia}</span>
+        <select disabled={busy} value={facts.diagnosed_dementia == null ? "" : String(facts.diagnosed_dementia)} onChange={(event) => update("diagnosed_dementia", event.target.value === "" ? null : event.target.value === "true")}>
+          <option value="">{t.choose}</option><option value="true">{t.yes}</option><option value="false">{t.no}</option>
+        </select>
+      </label>}
       {select("source", ["self", "relative", "caregiver", "unknown"] satisfies Source[])}
       <label className="wide"><span className="field-label">{t.reason}</span>
         <input type="text" disabled={busy} maxLength={1000} value={facts.reason ?? ""} onChange={(event) => update("reason", event.target.value)} />
@@ -611,6 +628,7 @@ export default function AssessmentApp() {
               {reviewPhase && section && <SectionReview key={section.id} section={section} session={session} lang={lang} busy={busy} onConfirm={(corrections) => access ? run(() => confirmAssessmentSection(access, session.revision, section.id, corrections)) : Promise.resolve(false)} />}
               {session.phase === "completed" && <>
                 <div className="completed-mark"><Icon name="check" size={28} /></div><h2>{t.completedTitle}</h2><p className="review-intro">{t.completedIntro}</p>
+                <EstimateCard access={access} lang={lang} revision={session.revision} />
                 <div className="report-note">{t.reportNote}</div>
                 <div className="completed-actions"><button className="btn primary" disabled={busy} onClick={async () => {
                   if (!access) return;

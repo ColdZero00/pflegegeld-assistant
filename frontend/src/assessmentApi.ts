@@ -1,4 +1,4 @@
-import type { AssistantAudio, AssessmentConfig, AssessmentSession, ConversationTurn, Facts, Language, SessionAccess, Source } from "./assessmentTypes";
+import type { AssistantAudio, AssessmentConfig, CareEstimate, AssessmentSession, ConversationTurn, Facts, Language, SessionAccess, Source } from "./assessmentTypes";
 
 const base = "/api/assessment";
 
@@ -73,6 +73,10 @@ export const repeatAssessmentSection = (access: SessionAccess, revision: number,
 
 export async function deleteAssessment(access: SessionAccess, keepalive = false): Promise<void> {
   await checked(await fetch(`${base}/${access.id}`, { method: "DELETE", headers: accessHeaders(access), keepalive }));
+}
+
+export async function getAssessmentEstimate(access: SessionAccess): Promise<CareEstimate> {
+  return (await checked(await fetch(`${base}/${access.id}/estimate`, { headers: accessHeaders(access), cache: "no-store" }))).json();
 }
 
 export async function downloadAssessmentReport(access: SessionAccess): Promise<void> {

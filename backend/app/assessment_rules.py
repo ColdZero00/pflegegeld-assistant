@@ -30,6 +30,7 @@ class EstimateLine(BaseModel):
 
 class EstimateNote(BaseModel):
     question_id: str
+    label: str = ""
     kind: NoteKind
     text: str
 
@@ -77,7 +78,10 @@ DISCLAIMER = ("Schätzung auf Basis Ihrer bestätigten Angaben und der Richtwert
 
 
 def _note(question_id: str, kind: NoteKind, lang: str) -> EstimateNote:
-    return EstimateNote(question_id=question_id, kind=kind, text=_TEXT[kind][0 if lang == "de" else 1])
+    from .assessment import QUESTIONS
+    question = QUESTIONS.get(question_id)
+    label = getattr(question.label, lang) if question else question_id
+    return EstimateNote(question_id=question_id, label=label, kind=kind, text=_TEXT[kind][0 if lang == "de" else 1])
 
 
 def _activities_for(answer: Answer, rule: dict) -> list[str]:

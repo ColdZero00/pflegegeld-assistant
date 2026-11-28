@@ -7,6 +7,7 @@ import { useAudioRecorder } from "./useAudioRecorder";
 import { classifyFailure, repeatsQuestion, speakingTip, type FailureKind } from "./failure";
 import { summarizeAnswer, voiceCopy } from "./voiceCopy";
 import { WordSubtitles } from "./WordSubtitles";
+import { EstimateCard } from "./EstimateCard";
 import "./voice.css";
 
 function MicIcon({ stop = false }: { stop?: boolean }) {
@@ -291,7 +292,7 @@ export default function AssessmentApp() {
         {recorder.error && <p className="voice-error" role="alert">{recorder.error === "permission" ? t.recordingPermission : recorder.error === "too_large" ? t.recordingTooLarge : recorder.error === "empty" ? t.recordingEmpty : t.recordingFailed}</p>}
       </section>}
       {session?.phase === "completed" && !reading && !busy && <section className="voice-finished">
-        <h1>{t.done}</h1><button className="voice-primary" onClick={async () => {
+        <h1>{t.done}</h1><EstimateCard access={access.current} lang={session.lang} revision={session.revision} /><button className="voice-primary" onClick={async () => {
           if (!access.current || pending.current) return;
           const work = ++operation.current;
           pending.current = true; setBusy(true);

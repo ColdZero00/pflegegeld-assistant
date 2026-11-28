@@ -103,7 +103,11 @@ const tasks: Record<string, [string, string]> = {
   organise_medication: ["Medikamente organisieren", "Organising medication"], take_medication: ["Medikamente einnehmen", "Taking medication"],
   prepare_meal: ["Mahlzeit zubereiten", "Preparing a meal"], use_kitchen_safely: ["Küche sicher benutzen", "Kitchen safety"],
   get_up_or_transfer: ["Aufstehen / Umsetzen", "Getting up / transferring"], move_around_home: ["In der Wohnung bewegen", "Moving indoors"],
-  obtain_necessities: ["Notwendiges besorgen", "Obtaining essentials"], carry_purchases: ["Einkäufe transportieren", "Carrying purchases"],
+  use_toilet: ["Toilette benutzen", "Using the toilet"], incontinence_care: ["Versorgung bei Inkontinenz", "Incontinence care"],
+  eat_meal: ["Essen", "Eating"],
+  obtain_necessities: ["Notwendiges besorgen", "Obtaining essentials"], clean_home: ["Wohnung reinigen", "Cleaning the home"],
+  laundry: ["Wäsche", "Laundry"], heating: ["Heizen", "Heating"], go_outside: ["Begleitung außer Haus", "Going out with help"],
+  stay_safe_alone: ["Sicher allein bleiben", "Staying safely alone"],
 };
 
 export function summarizeAnswer(answer: AssessmentAnswer, lang: Language): string[] {
