@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
-from . import assessment
+from . import assessment, debug_log
 from .assessment_api import NO_STORE, Token, error_headers
 from .config import settings
 from .conversation import TurnRequest, TurnResponse, conversation
@@ -50,10 +50,13 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
         if not upload_slot:
             raise assessment.AssessmentError(429, "Speech recognition is busy. Please try again in a moment.", "speech_busy")
         data = bytearray()
-        async for chunk in request.stream():
-            if len(data) + len(chunk) > limit:
-                raise assessment.AssessmentError(413, "Please record a shorter answer or type it instead.", "too_long")
-            data.extend(chunk)
+        # Includes the time the recording spends travelling from the phone to the server.
+        with debug_log.step("upload"):
+            async for chunk in request.stream():
+                if len(data) + len(chunk) > limit:
+                    raise assessment.AssessmentError(413, "Please record a shorter answer or type it instead.", "too_long")
+                data.extend(chunk)
+        debug_log.note(audio_bytes=len(data))
         if not data:
             raise assessment.AssessmentError(422, "The recording is empty. Please record your answer again.", "no_speech")
         fingerprint = fingerprint_audio(data, revision, media_type)
@@ -65,7 +68,8 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
             raise assessment.AssessmentError(409, "The interview changed while the recording was uploaded. Please answer the current question.")
         if await request.is_disconnected():
             raise assessment.AssessmentError(499, "The recording request was cancelled.")
-        transcript = await run_in_threadpool(transcribe_audio, data, snapshot.lang)
+        with debug_log.step("asr"):
+            transcript = await run_in_threadpool(transcribe_audio, data, snapshot.lang)
         if await request.is_disconnected():
             raise assessment.AssessmentError(499, "The recording request was cancelled.")
         current = assessment.store.get(session_id, token)
@@ -73,8 +77,9 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
             raise assessment.AssessmentError(409, "The interview changed while recording was processed. Please answer the current question.")
         # The shared adapter applies OPF to the new text AND prior facts before
         # constructing any external client. Never return the raw transcription.
-        result = await run_in_threadpool(conversation.turn, session_id, token,
-            TurnRequest(revision=revision, command_id=command_id, text=transcript))
+        with debug_log.step("conversation"):
+            result = await run_in_threadpool(conversation.turn, session_id, token,
+                TurnRequest(revision=revision, command_id=command_id, text=transcript))
         audio_turns.remember(session_id, command_id, revision, fingerprint, result)
         return result
     except PrivacyBlocked as error:

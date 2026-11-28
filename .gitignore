@@ -26,3 +26,6 @@ demo/backup*.mp4
 
 # Original lives in docs/team/ (root copy is locked by Word)
 /Pflegegeld_Assistant_MVP.docx
+
+# Content-free timing log (backend/app/debug_log.py)
+logs/

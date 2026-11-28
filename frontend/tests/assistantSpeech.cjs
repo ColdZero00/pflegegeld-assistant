@@ -30,14 +30,16 @@ const local = {
   speak(text, options) { const job = deferred(); pendingLocal = job; localCalls.push({ text, options, job }); return job.promise; },
 };
 const exportsMock = {};
+const loggedEvents = [];
 vm.runInNewContext(compiled, {
   require(name) {
     if (name === 'react') return { useRef: value => ({ current: value }), useCallback: fn => fn, useEffect: fn => { const done = fn(); if (done) cleanups.push(done); } };
     if (name === './useLocalSpeech') return { useLocalSpeech: () => local };
+    if (name === './debugLog') return { logEvent: event => loggedEvents.push(event) };
     if (name === './assessmentApi') return { AssessmentError: AssessmentErrorMock, getAssistantAudio(access, revision, text, signal) { const job = deferred(); requests.push({ access, revision, text, signal, job }); return job.promise; } };
     throw new Error(name);
   },
-  exports: exportsMock, module: { exports: exportsMock }, AbortController,
+  exports: exportsMock, module: { exports: exportsMock }, AbortController, performance,
   atob: text => Buffer.from(text, 'base64').toString('binary'),
   window: {
     AudioContext: AudioContextMock,

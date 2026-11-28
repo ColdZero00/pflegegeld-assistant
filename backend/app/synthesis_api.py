@@ -6,7 +6,7 @@ from threading import BoundedSemaphore
 from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
-from . import assessment
+from . import assessment, debug_log
 from .assessment_api import NO_STORE, Token, error_headers
 from .privacy_guard import PrivacyBlocked, sanitize_for_external
 from .synthesis import SpeechRequest, SpeechResponse, SynthesisUnavailable, synthesize_filtered
@@ -40,23 +40,25 @@ async def speech(session_id: str, req: SpeechRequest, request: Request, token: T
         if await request.is_disconnected():
             raise assessment.AssessmentError(499, "The speech request was cancelled.")
         generation = asyncio.create_task(synthesize_filtered(safe, snapshot.lang))
-        while True:
-            done, _ = await asyncio.wait({generation}, timeout=0.25)
-            if await request.is_disconnected():
-                raise assessment.AssessmentError(499, "The speech request was cancelled.")
-            _current(session_id, token, req.revision)
-            if done:
-                result = generation.result()
-                # Provider-normalized characters are also untrusted. Refuse
-                # playback if the local filter detects any new identifier,
-                # since replacing captions alone would leave it in the audio.
-                verified = await run_in_threadpool(sanitize_for_external, result.text)
-                if verified != result.text:
-                    raise PrivacyBlocked("privacy_filter_failed")
-                _current(session_id, token, req.revision)
+        with debug_log.step("elevenlabs"):
+            while True:
+                done, _ = await asyncio.wait({generation}, timeout=0.25)
                 if await request.is_disconnected():
                     raise assessment.AssessmentError(499, "The speech request was cancelled.")
-                return result
+                _current(session_id, token, req.revision)
+                if done:
+                    result = generation.result()
+                    break
+        # Provider-normalized characters are also untrusted. Refuse
+        # playback if the local filter detects any new identifier,
+        # since replacing captions alone would leave it in the audio.
+        verified = await run_in_threadpool(sanitize_for_external, result.text)
+        if verified != result.text:
+            raise PrivacyBlocked("privacy_filter_failed")
+        _current(session_id, token, req.revision)
+        if await request.is_disconnected():
+            raise assessment.AssessmentError(499, "The speech request was cancelled.")
+        return result
     except PrivacyBlocked as error:
         raise HTTPException(error.status_code, error.detail, headers={
             **NO_STORE, "X-Privacy-Status": "blocked" if error.status_code == 422 else "unavailable"}) from None

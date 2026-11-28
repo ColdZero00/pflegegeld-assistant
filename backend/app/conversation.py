@@ -15,7 +15,7 @@ from typing import Literal
 import httpx
 from pydantic import Field, ValidationError
 
-from . import assessment
+from . import assessment, debug_log
 from .assessment_models import Command, Facts, Model, SessionSnapshot
 from .config import settings
 from .privacy_guard import PrivacyBlocked, sanitize_for_external
@@ -237,7 +237,7 @@ def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
         "parameters": Proposal.model_json_schema(),
     }}
     try:
-        with httpx.Client(timeout=40, follow_redirects=False) as client:
+        with debug_log.step("openai"), httpx.Client(timeout=40, follow_redirects=False) as client:
             response = client.post("https://api.openai.com/v1/chat/completions", headers={
                 "Authorization": f"Bearer {settings.openai_api_key}",
                 "Content-Type": "application/json",
@@ -254,6 +254,10 @@ def propose(snapshot: SessionSnapshot, safe_text: str) -> Proposal:
             })
             response.raise_for_status()
             body = response.json()
+        usage = body.get("usage") if isinstance(body, dict) else None
+        if isinstance(usage, dict):
+            debug_log.note(openai_prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                           openai_completion_tokens=int(usage.get("completion_tokens") or 0))
         calls = body["choices"][0]["message"]["tool_calls"]
         if len(calls) != 1 or calls[0]["function"]["name"] != "record_interview_turn":
             raise ValueError("Unexpected provider output")
@@ -347,6 +351,7 @@ class Conversation:
                 raise assessment.AssessmentError(409, "Stale session revision; refresh before submitting another answer")
             if snapshot.phase == "awaiting_ready":
                 decision = _readiness(req.text)
+                debug_log.note(readiness=decision)
                 if decision == "yes":
                     snapshot = assessment.store.ready(session_id, token, req.revision, req.command_id)
                     reply = assessment.QUESTIONS[snapshot.question_id].prompt.model_dump()[snapshot.lang]

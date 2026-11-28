@@ -7,6 +7,7 @@ Start with the [project README](../README.md) for installation and daily startup
 | [10 — Interview implementation](10-interview-implementation.md) | Current workflow, environment settings, local Privacy Filter/Whisper setup, availability flags, API contracts and validation limits. |
 | [11 — Laptop hosting](11-laptop-hosting.md) | Phone HTTPS access, start/stop/restart, reboot behavior, new invitations and hidden-process/port-conflict recovery. |
 | [12 — ElevenLabs voice](12-elevenlabs-voice.md) | Website key/voice selection, `.env` settings, v4 Turbo playback, aligned letter captions and fallback troubleshooting. |
+| [13 — Timing and failure logs](13-timing-logs.md) | Where answer time goes and at which step requests fail: `logs/timing.jsonl`, `?debug=1` panel and `scripts/timing_report.py`. |
 
 For development, see the [backend](../backend/README.md), [frontend](../frontend/README.md) and [contribution](../CONTRIBUTING.md) guides. The default six-activity interview, structured form and legacy card calculator are separate flows. Earlier plans/specifications below are preserved as historical material; their proposed browser speech, ten-card workflow and hours/level demo are not the current default architecture. Research tables and legal figures in those documents are not newly verified by this documentation update.
 

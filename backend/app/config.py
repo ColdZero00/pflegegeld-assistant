@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     elevenlabs_voice_id: str = ""
     elevenlabs_model: str = "eleven_v4_turbo"
     demo_access_token: str = ""
+    # Content-free timing/failure log (see app/debug_log.py); relative paths are from the repo root.
+    debug_timing: bool = True
+    debug_timing_console: bool = True
+    debug_log_path: str = "logs/timing.jsonl"
     rules_dir: Path = REPO_ROOT / "rules"
     demo_dir: Path = REPO_ROOT / "demo"
     frontend_dist: Path = REPO_ROOT / "frontend" / "dist"

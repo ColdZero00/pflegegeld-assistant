@@ -77,7 +77,7 @@ npm --prefix frontend test
 npm --prefix frontend run build
 ```
 
-CI runs these checks. Provider/audio lifecycle tests use mocks; successful tests do not certify live account access, local filtering accuracy or every phone/browser. See [validation and limits](docs/10-interview-implementation.md#validation-and-remaining-scope). Temporary demo links and invitation tokens are not recorded in source control.
+Slow answers or connection errors: see [timing and failure logs](docs/13-timing-logs.md) (`logs/timing.jsonl`, `?debug=1`, `scripts/timing_report.py`). CI runs these checks. Provider/audio lifecycle tests use mocks; successful tests do not certify live account access, local filtering accuracy or every phone/browser. See [validation and limits](docs/10-interview-implementation.md#validation-and-remaining-scope). Temporary demo links and invitation tokens are not recorded in source control.
 
 ## Repo layout
 
