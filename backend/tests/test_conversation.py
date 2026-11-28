@@ -48,14 +48,14 @@ def test_pre_ready_questions_cannot_save_model_facts(interview, monkeypatch):
 
 
 @pytest.mark.parametrize("lang,text,subject,expected", [
-    ("en", "About me", {"kind": "self", "relation": None}, "How do you manage getting dressed and undressed?"),
-    ("en", "Me, of course", {"kind": "self", "relation": None}, "How do you manage getting dressed and undressed?"),
-    ("de", "Über mich", {"kind": "self", "relation": None}, "Wie klappt das An- und Ausziehen bei Ihnen?"),
-    ("de", "Ich selbst", {"kind": "self", "relation": None}, "Wie klappt das An- und Ausziehen bei Ihnen?"),
-    ("en", "About my mother", {"kind": "other", "relation": "mother"}, "How does your mother manage getting dressed and undressed?"),
-    ("en", "I'm asking for my dad", {"kind": "other", "relation": "father"}, "How does your father manage getting dressed and undressed?"),
-    ("de", "Meine Mutter", {"kind": "other", "relation": "mother"}, "Wie klappt das An- und Ausziehen bei Ihrer Mutter?"),
-    ("de", "Es geht um meinen Mann", {"kind": "other", "relation": "husband"}, "Wie klappt das An- und Ausziehen bei Ihrem Mann?"),
+    ("en", "About me", {"kind": "self", "relation": None}, "How do you get on with getting dressed in the morning?"),
+    ("en", "Me, of course", {"kind": "self", "relation": None}, "How do you get on with getting dressed in the morning?"),
+    ("de", "Über mich", {"kind": "self", "relation": None}, "Wie kommen Sie morgens mit dem Anziehen zurecht?"),
+    ("de", "Ich selbst", {"kind": "self", "relation": None}, "Wie kommen Sie morgens mit dem Anziehen zurecht?"),
+    ("en", "About my mother", {"kind": "other", "relation": "mother"}, "How does your mother get on with getting dressed in the morning?"),
+    ("en", "I'm asking for my dad", {"kind": "other", "relation": "father"}, "How does your father get on with getting dressed in the morning?"),
+    ("de", "Meine Mutter", {"kind": "other", "relation": "mother"}, "Wie kommt Ihre Mutter morgens mit dem Anziehen zurecht?"),
+    ("de", "Es geht um meinen Mann", {"kind": "other", "relation": "husband"}, "Wie kommt Ihr Mann morgens mit dem Anziehen zurecht?"),
 ])
 def test_opening_answer_chooses_who_the_interview_is_about(interview, monkeypatch, lang, text, subject, expected):
     client, session, headers = interview
@@ -71,7 +71,9 @@ def test_opening_answer_chooses_who_the_interview_is_about(interview, monkeypatc
     body = result.json()
     assert body["session"]["phase"] == "interview" and body["session"]["question_id"] == "dressing"
     assert body["session"]["subject"] == subject and body["session"]["answers"] == {}
-    assert body["reply"] == expected and body["redacted_text"] == ""
+    # A short, friendly introduction comes before the first question.
+    assert body["reply"].endswith(" " + expected) and body["reply"].startswith(("Danke!", "Thank you!"))
+    assert body["redacted_text"] == ""
     # The question list the browser shows is phrased the same way.
     shown = body["session"]["sections"][0]["questions"][0]["prompt"][lang]
     assert shown == expected
@@ -88,7 +90,7 @@ def test_someone_else_asks_who_then_phrases_questions_about_them(interview, monk
     second = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
                          json={"revision": first["session"]["revision"], "command_id": "who", "text": "My grandma Rosa"}).json()
     assert second["session"]["subject"] == {"kind": "other", "relation": "grandmother"}
-    assert second["reply"] == "How does your grandmother manage getting dressed and undressed?"
+    assert second["reply"].endswith("How does your grandmother get on with getting dressed in the morning?")
     assert "Rosa" not in json.dumps(second)
 
 
@@ -191,7 +193,7 @@ def test_changing_the_person_restarts_from_the_first_question(interview, monkeyp
     assert restarted["session"]["subject"] == {"kind": "other", "relation": "father"}
     assert restarted["session"]["answers"] == {} and restarted["session"]["question_id"] == "dressing"
     assert restarted["reply"] == ("Thanks for clarifying. Then I'll start again from the beginning, this time about "
-                                  "your father. How does your father manage getting dressed and undressed?")
+                                  "your father. How does your father get on with getting dressed in the morning?")
 
 
 def test_model_context_names_the_subject_and_follow_ups_use_third_person(interview, monkeypatch):

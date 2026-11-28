@@ -30,7 +30,7 @@ const listeners = new Set<() => void>();
 let flushTimer: number | undefined;
 let flushing = false;
 
-export const debugPanelEnabled = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("debug") === "1";
+export const debugPanelEnabled = typeof window !== "undefined" && (window.location.pathname.replace(/\/+$/, "") === "/dev" || new URLSearchParams(window.location.search).get("debug") === "1");
 export const newRequestId = () => randomId();
 const round = (value: number) => Math.round(value * 10) / 10;
 const safeCode = (value: string | null | undefined) => value && /^[A-Za-z0-9_./{}:-]{1,64}$/.test(value) ? value : undefined;

@@ -1,6 +1,6 @@
 # Frontend (React + Vite + TypeScript)
 
-The default screen in `src/AssessmentApp.tsx` is a minimal conversation: a green animated Start bubble, DE/EN switch, ElevenLabs v4 Turbo playback and centered letter subtitles, microphone auto-send or a text field, and section review with selective repetition. The opening waits for an affirmative reply. It requires the configured AI assistant and local backend privacy filtering. `useAudioRecorder.ts` records audio for local transcription on the backend; it does not require browser speech recognition. `useAssistantSpeech.ts` plays server-generated audio and uses its playback clock and character alignment for short letter fades. Local voices/text are the fallback. The detailed offline form is preserved in `src/FormAssessmentApp.tsx` at `/?demo=forms`. See [ElevenLabs setup](../docs/12-elevenlabs-voice.md).
+The default screen in `src/AssessmentApp.tsx` is a minimal conversation: a green animated Start bubble, DE/EN switch, ElevenLabs v4 Turbo playback and centered letter subtitles, microphone auto-send or a text field, and section review with selective repetition. The opening waits for an affirmative reply. It requires the configured AI assistant and local backend privacy filtering. `useAudioRecorder.ts` records audio for local transcription on the backend; it does not require browser speech recognition. `useAssistantSpeech.ts` plays server-generated audio and uses its playback clock and character alignment for short letter fades. Local voices/text are the fallback. The developer page `/dev` adds the model/voice switch, per-question progress and timings. See [ElevenLabs setup](../docs/12-elevenlabs-voice.md).
 
 See [the implementation guide](../docs/10-interview-implementation.md) for the current workflow and privacy setup.
 
@@ -9,8 +9,7 @@ See [the implementation guide](../docs/10-interview-implementation.md) for the c
 | URL | Screen | Requirements |
 | --- | --- | --- |
 | `/` | Current conversation | OpenAI and local backend Privacy Filter. Whisper enables microphone answers; ElevenLabs enables aligned assistant audio. |
-| `/?demo=forms` | Detailed structured interview | Forms, review and PDF work without keys/models. Optional browser dictation and read-aloud use verified local browser capabilities. |
-| `/?demo=legacy` | Original card/calculator demo | Anthropic or mock extraction. Its original browser speech path can use a browser vendor's remote recognition; it is separate from the current server-transcription path. |
+| `/dev` | Same interview for developers | Model/voice switch (`ModelSwitch.tsx`), progress per question (`Progress.tsx`), timings (`DebugPanel.tsx`), technical notes. |
 
 Use `?lang=en` or `?lang=de`, or the on-screen language switch. Switching language preserves recorded facts; original quoted answers are not translated. With invitation protection, retain the complete `#invite=...` fragment, including when adding query parameters.
 
@@ -33,7 +32,7 @@ For the one-server laptop demo, use [the hosting script](../README.md#start-stop
 
 | File | Responsibility |
 |---|---|
-| `src/main.tsx` | Selects conversation, structured form or legacy demo from the URL. |
+| `src/main.tsx` | Renders the interview; `/dev` turns on the developer panels. |
 | `src/AssessmentApp.tsx` | Readiness, session snapshots, language switching, narration, recording and review. |
 | `src/assessmentTypes.ts` | Mirrors `backend/app/assessment_models.py` plus conversation and synthesis response contracts. |
 | `src/assessmentApi.ts` | Session requests, audio uploads, synthesis and PDF download. Adds invitation and session bearer headers. |
@@ -42,7 +41,7 @@ For the one-server laptop demo, use [the hosting script](../README.md#start-stop
 | `src/WordSubtitles.tsx` | Measured line layout, centered visible prefixes and 120-ms letter-opacity fades. |
 | `src/voiceCopy.ts`, `src/voice.css` | Bilingual copy, summaries, layout, bubble animations and reduced-motion support. |
 | `src/useLocalSpeech.ts` | Local-only fallback playback and the structured form's optional on-device dictation. |
-| `src/FormAssessmentApp.tsx`, `src/assessment.css` | Detailed form alternative, explicit readiness and editable review. |
+| `src/Progress.tsx` | User progress bar ("Question 3 of 8") and the developer progress tab. |
 
 The legacy `App.tsx`, `api.ts`, `types.ts` and `useSpeech.ts` remain separate. Changes to legacy `types.ts` mirror `backend/app/schemas.py`, not the current assessment contracts.
 

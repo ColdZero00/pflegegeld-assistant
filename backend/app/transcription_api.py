@@ -1,4 +1,5 @@
 """Recordings reach the trusted backend; only filtered transcripts leave it."""
+from functools import partial
 from threading import BoundedSemaphore
 from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
@@ -79,7 +80,7 @@ async def audio_turn(session_id: str, request: Request, token: Token, response: 
         # The shared adapter applies OPF to the new text AND prior facts before
         # constructing any external client. Never return the raw transcription.
         with debug_log.step("conversation"):
-            result = await run_in_threadpool(conversation.turn, session_id, token,
+            result = await run_in_threadpool(partial(conversation.turn, spoken=True), session_id, token,
                 TurnRequest(revision=revision, command_id=command_id, text=transcript))
         audio_turns.remember(session_id, command_id, revision, fingerprint, result)
         return result

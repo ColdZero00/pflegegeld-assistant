@@ -150,6 +150,14 @@ export async function sendConversationTurn(access: SessionAccess, revision: numb
   }, "json");
 }
 
+/** "Skip question" or "I don't know": the question is recorded as unknown and the next one comes. */
+export async function skipQuestion(access: SessionAccess, revision: number, kind: "skip" | "dont_know"): Promise<ConversationTurn> {
+  return timed("skip", `${base}/${access.id}/skip`, {
+    method: "POST", headers: { ...accessHeaders(access), "Content-Type": "application/json" },
+    body: JSON.stringify({ revision, command_id: crypto.randomUUID(), kind }),
+  }, "json");
+}
+
 export async function sendAudioTurn(access: SessionAccess, revision: number, audio: Blob, signal?: AbortSignal): Promise<ConversationTurn> {
   return timed("audio-turn", `${base}/${access.id}/audio-turn`, {
     method: "POST", signal,

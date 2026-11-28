@@ -77,7 +77,7 @@ Ollama uses the NVIDIA GPU automatically. Whisper and the Privacy Filter run on 
 
 1. **Never commit `.env` or keys.** Share keys only through the team password manager. Everyone keeps their own `.env`.
 2. **Pick the lightest profile that tests your change:**
-   - Rules, report or form only: no keys and no models are needed. Open `/?demo=forms`, or run `python scripts/render_sample_report.py`.
+   - Rules or report only: no keys and no models are needed. Run `python scripts/render_sample_report.py`.
    - Chat behaviour: `api` with your own OpenAI key, or `CHAT_PROVIDER=anthropic` with a Claude key.
    - Fully local: run `setup-local.ps1` and use the `local` profile. This needs a GPU laptop.
 3. **Fictional cases only.** Never enter real patients' data, in any profile.
@@ -103,8 +103,8 @@ Ollama uses the NVIDIA GPU automatically. Whisper and the Privacy Filter run on 
 
 ## Switching the model on the website (testing only)
 
-Open the site with `?debug=1` before the `#`, for example
-`https://….trycloudflare.com/?debug=1#invite=…`. The debug panel at the bottom left then shows:
+Open the developer page `/dev`, for example `https://….trycloudflare.com/dev#invite=…`
+(`?debug=1` on the normal page works too). The panel at the bottom left shows:
 
 - **Model:** OpenAI, Claude or local (Ollama), plus the model name. Suggestions are listed and any
   name can be typed. For local, the list shows the models installed in Ollama.

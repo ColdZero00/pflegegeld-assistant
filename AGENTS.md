@@ -19,7 +19,7 @@ A voice/text assistant that helps Austrian families prepare for the Pflegegeld (
 
 | Change | Files | Also update |
 |---|---|---|
-| A question, its wording or sub-steps | `backend/app/assessment.py` (`SECTIONS`) | `conversation.py` `_FOLLOW_UPS`, `rules/einstv.yaml` `questions`, frontend labels in `FormAssessmentApp.tsx` / `voiceCopy.ts`, `assessment_report.py` `TASK_LABELS` |
+| A question, its wording or sub-steps | `backend/app/assessment.py` (`SECTIONS`) | `conversation.py` `_FOLLOW_UPS`, `rules/einstv.yaml` `questions`, frontend labels in `voiceCopy.ts`, `assessment_report.py` `TASK_LABELS` |
 | Hours, bands, levels | `rules/einstv.yaml` | `rules/SOURCES.md`, `demo/case_maria.json` + `backend/tests/test_assessment_rules.py` if demo numbers change |
 | A fact field | `assessment_models.py` `Facts` | `frontend/src/assessmentTypes.ts`, `missing_fields()` in `assessment.py` |
 | A chat/voice/speech provider | `chat_providers.py`, `voice_providers.py`, `transcription.py`, `config.py` | `.env.example`, `docs/13-ai-profiles.md`, `tests/test_providers.py` |
@@ -28,6 +28,9 @@ A voice/text assistant that helps Austrian families prepare for the Pflegegeld (
 | Reply latency, prepared speech | `speech_cache.py`, `synthesis_api.py` (`prefetch_reply`, `prewarm`), `conversation.py` (`prompts_for`, `_BROWSER_PHRASES`) | `docs/18-faster-replies.md`; keep `_BROWSER_PHRASES` in step with `voiceCopy.ts` |
 | Tone, explanations, model failures | `conversation.py` (`INSTRUCTIONS`, `_PLAIN`, `_FOLLOW_UPS`, `_spoken_reply`, `propose`); `assessment.py` (`interview_turn`, one clarification per activity) | `docs/19-conversation-style.md`; user-facing errors never mention servers, APIs or providers |
 | Switch chat model / voice at runtime (debug) | `model_switch.py`, `frontend/src/ModelSwitch.tsx` (inside `DebugPanel`, `?debug=1`) | `docs/13-ai-profiles.md`; never writes `.env`; `MODEL_SWITCH=false` turns it off |
+| Developer page vs user page | `frontend/src/main.tsx` (`/dev`), `AssessmentApp.tsx` (`developer` prop), `Progress.tsx`, `DebugPanel.tsx` | User page stays minimal: no technical notes, providers or debug panels |
+| Skip question / "I don't know" | `conversation.py` (`skip`, `_SKIP_REASONS`), `conversation_api.py` (`/skip`), `AssessmentApp.tsx` (`.voice-skip`) | Recorded as unknown with a reason for the assessor |
+| Session Q&A log (exact answers) | `session_log.py`, hooks in `Conversation.turn` / `skip`, `assessment_api.py` start/delete | `logs/sessions/*.jsonl`, ignored by Git, personal data: `SESSION_LOG=false` turns it off; tests write to a temp folder |
 
 ## Working rules
 

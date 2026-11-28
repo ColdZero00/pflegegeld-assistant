@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     warm_replies: bool = True
     # Model and voice switch in the debug panel (?debug=1); see app/model_switch.py.
     model_switch: bool = True
+    # Question-and-answer log per session with the exact answers (app/session_log.py).
+    session_log: bool = True
+    session_log_dir: str = "logs/sessions"
     # The session FSM fixes the limit at one clarification for the whole activity.
     # Higher = more varied, natural wording. Applied to OpenAI and local models.
     chat_temperature: float = Field(default=0.7, ge=0, le=1.5)

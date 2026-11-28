@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AssessmentError, NetworkFailure, confirmAssessmentSection, deleteAssessment, downloadAssessmentReport, getAssessment,
-  getAssessmentConfig, repeatAssessmentSection, sendAudioTurn, sendConversationTurn, setAssessmentLanguage, startAssessment } from "./assessmentApi";
+  getAssessmentConfig, repeatAssessmentSection, sendAudioTurn, sendConversationTurn, setAssessmentLanguage, skipQuestion, startAssessment } from "./assessmentApi";
 import type { AssessmentSession, ConversationTurn, Language, SessionAccess } from "./assessmentTypes";
 import { useAssistantSpeech, type CaptionProgress, type SpeechIssue, type SpeechMode } from "./useAssistantSpeech";
 import { useAudioRecorder } from "./useAudioRecorder";
@@ -11,6 +11,7 @@ import { GlassOrb } from "./GlassOrb";
 import { summarizeAnswer, voiceCopy } from "./voiceCopy";
 import { WordSubtitles } from "./WordSubtitles";
 import { EstimateCard } from "./EstimateCard";
+import { UserProgress } from "./Progress";
 import "./voice.css";
 
 function MicIcon({ stop = false }: { stop?: boolean }) {
@@ -19,7 +20,8 @@ function MicIcon({ stop = false }: { stop?: boolean }) {
   </svg>;
 }
 
-export default function AssessmentApp() {
+/** The interview. `developer` (the /dev page) adds the model switch, progress details and timings. */
+export default function AssessmentApp({ developer = false }: { developer?: boolean }) {
   const [lang, setLang] = useState<Language>(() => {
     const requested = new URLSearchParams(window.location.search).get("lang");
     return requested === "en" || (!requested && navigator.language.startsWith("en")) ? "en" : "de";
@@ -32,6 +34,8 @@ export default function AssessmentApp() {
   const [caption, setCaption] = useState<CaptionProgress>({ time: -1, starts: [], ends: [] });
   const [error, setError] = useState(""), [speechMode, setSpeechMode] = useState<SpeechMode | null>(null), [selected, setSelected] = useState<string[]>([]);
   const [speechIssue, setSpeechIssue] = useState<SpeechIssue | null>(null);
+  // Developer page only: why the assistant could not start.
+  const [devDetail, setDevDetail] = useState("");
   // After a failure, the question stays visible in small text but is not spoken again.
   const [retry, setRetry] = useState<{ question: string; tip?: string } | null>(null);
   const lastPrompt = useRef("");
@@ -169,7 +173,11 @@ export default function AssessmentApp() {
       if (operation.current !== work) return;
       setServerSpeech(config.speech_available);
       remoteVoice.current = config.tts_available;
-      if (!config.assistant_available) { cancelNarration(); setStarted(false); setError(t.unavailable); return; }
+      if (!config.assistant_available) {
+        cancelNarration(); setStarted(false); setError(t.unavailable);
+        setDevDetail(`assistant_available=false · privacy_filter_configured=${config.privacy_filter_configured} · check the chat key in .env or switch the model below`);
+        return;
+      }
       const result = await startAssessment(lang);
       if (operation.current !== work) {
         void deleteAssessment({ id: result.session.id, token: result.access_token }, true).catch(() => {});
@@ -206,6 +214,22 @@ export default function AssessmentApp() {
       if (access.current?.id !== current.id || operation.current !== work) return;
       timing.mark("reply_received");
       accept(result.session); setText(""); await say(result.session.phase === "section_review" ? t.reviewIntro : result.reply);
+    } catch (cause) { if (access.current?.id === current.id && operation.current === work) await handleError(cause); }
+    finally { if (operation.current === work) { pending.current = false; setBusy(false); } }
+  }
+  async function skip(kind: "skip" | "dont_know") {
+    const current = access.current, snapshot = canonical.current;
+    if (!current || !snapshot || snapshot.phase !== "interview" || pending.current) return;
+    speech.unlock(); recorder.cancel();
+    const work = ++operation.current;
+    pending.current = true; setBusy(true); setError(""); speech.stop();
+    const timing = new Interaction(kind);
+    try {
+      const result = await skipQuestion(current, snapshot.revision, kind);
+      if (access.current?.id !== current.id || operation.current !== work) return;
+      timing.mark("reply_received");
+      accept(result.session); setText("");
+      await say(result.session.phase === "section_review" ? t.reviewIntro : result.reply);
     } catch (cause) { if (access.current?.id === current.id && operation.current === work) await handleError(cause); }
     finally { if (operation.current === work) { pending.current = false; setBusy(false); } }
   }
@@ -285,9 +309,15 @@ export default function AssessmentApp() {
     {!started ? <section className="voice-welcome">
       <p className="voice-brand">{t.name}</p>
       <button className="voice-start" onClick={() => void start()} disabled={busy}><MicIcon /><span>{busy ? t.thinking : t.start}</span></button>
-      {error && <p className="voice-error" role="alert">{error} <a href={`?demo=forms&lang=${lang}${window.location.hash}`}>{t.form}</a></p>}
+      {error && <p className="voice-error" role="alert">{error}</p>}
+      {developer && error && devDetail && <p className="voice-dev-detail">{devDetail}</p>}
     </section> : <>
       {!reviewOpen && <button className="voice-close" onClick={() => void finish()} aria-label={t.close} title={t.close}>×</button>}
+      {!reviewOpen && <UserProgress session={session} lang={lang} />}
+      {session?.phase === "interview" && session.question_id && !reviewOpen && <div className="voice-skip" role="group" aria-label={t.skip}>
+        <button type="button" disabled={busy} onClick={() => void skip("skip")}>{t.skip}</button>
+        <button type="button" disabled={busy} onClick={() => void skip("dont_know")}>{t.dontKnow}</button>
+      </div>}
       <section className="voice-stage" aria-label={reading ? t.speaking : t.name}>
         <WordSubtitles text={line} progress={caption} />
         {retry && answeringPhase && <div className="voice-retry">
@@ -298,7 +328,7 @@ export default function AssessmentApp() {
         {/* Visible only while the person waits: the answer is processed, then the spoken reply is prepared. */}
         {started && (busy && !reading ? <GlassOrb stage="processing" labels={t.wait} />
           : reading && speechMode === null ? <GlassOrb stage="preparing" labels={t.wait} /> : null)}
-        {speechMode && speechMode !== "elevenlabs" && !reading && <p className="voice-mode-note" role={speechIssue ? "status" : undefined}>
+        {developer && speechMode && speechMode !== "elevenlabs" && !reading && <p className="voice-mode-note" role={speechIssue ? "status" : undefined}>
           {speechIssue && <>{speechIssue === "voice_plan" ? t.voicePlanRequired : speechIssue === "billing" ? t.voiceBillingRequired : speechIssue === "access" ? t.voiceAccessDenied : t.remoteVoiceUnavailable} </>}
           {speechMode === "local" ? t.localVoiceFallback : t.voiceUnavailable}
         </p>}
@@ -356,6 +386,6 @@ export default function AssessmentApp() {
         <button className="voice-primary" disabled={busy} onClick={() => void review(selected.length > 0)}>{selected.length ? t.repeat : t.continue}</button>
       </dialog>
     </>}
-    {debugPanelEnabled && <DebugPanel />}
+    {(developer || debugPanelEnabled) && <DebugPanel session={session} />}
   </main>;
 }

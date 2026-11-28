@@ -36,3 +36,37 @@ Transport failures, timeouts, missing credentials, exhausted credits and privacy
 | `CHAT_TEMPERATURE` | `0.7` | Vary model wording; applied to OpenAI (except o-series/GPT-5), Claude and local models. |
 
 The activity order and one-clarification limit are enforced in code for every AI profile. Speech prefetching, fixed-prompt caching and the waiting orb work with this flow; see [faster replies](18-faster-replies.md).
+
+## Opening
+
+After the person says who the interview is about, the assistant first introduces what comes next:
+"Danke! Ich stelle Ihnen jetzt ein paar kurze Fragen zu ganz alltäglichen Dingen. Es gibt keine
+falschen Antworten …". Only then does it ask the first, gentle question ("Wie kommen Sie morgens mit
+dem Anziehen zurecht?"). The text is fixed (`_intro`, `opening_prompt`), so its speech is prepared in advance.
+
+## Skip question / "I don't know"
+
+Two buttons in one rounded figure at the top right of the user page. Both record the current question
+as unknown and move on (`POST /api/assessment/{id}/skip` with `kind` `skip` or `dont_know`):
+
+| Button | Reason in the report | What the assistant says |
+| --- | --- | --- |
+| Frage überspringen / Skip question | "Frage übersprungen – bitte beim Begutachtungstermin klären." | "In Ordnung, diese Frage lassen wir aus." + next question |
+| Weiß ich nicht / I don't know | "Die befragte Person wusste es nicht – bitte beim Begutachtungstermin klären." | "Kein Problem, das ist völlig in Ordnung." + next question |
+
+## User page and developer page
+
+- `/` is for users: start bubble, subtitles, microphone and text field, a thin progress bar
+  ("Frage 3 von 8"), and the skip buttons. No technical notes.
+- `/dev` is the same interview with developer panels at the bottom left: the model and voice switch
+  (folds itself after Apply), a progress tab per question (status, ability, frequency, missing items,
+  clarification used), and the timings. All of them can be folded.
+
+## Session log (`logs/sessions/`)
+
+Each session writes one JSON-lines file with `start`, `turn`, `skip`, `turn_failed` and `end` events.
+For each answer it records what the assistant asked, the person's exact words (`input`: text or voice
+transcript), the reply, the next question, the recorded facts, the model in use and the time taken.
+The files contain personal data: they stay on the laptop, are ignored by Git, and are meant for test
+sessions. `SESSION_LOG=false` turns the log off. Read one with, for example:
+`python -c "import json,sys;[print(json.loads(l).get('asked'),'->',json.loads(l).get('answer')) for l in open(sys.argv[1],encoding='utf-8')]" logs/sessions/<file>.jsonl`

@@ -177,3 +177,45 @@ def test_explanations_cannot_inject_extra_questions(ready, monkeypatch):
     body = ready("Pardon?", "one").json()
     assert body["reply"].count("?") == 1 and "And how often?" not in body["reply"]
     assert body["reply"].endswith(body["session"]["active_prompt"]["en"])
+
+
+def test_skip_and_dont_know_record_unknown_and_move_on(monkeypatch):
+    monkeypatch.setattr(assessment, "store", assessment.AssessmentStore())
+    monkeypatch.setattr(chat, "conversation", chat.Conversation())
+    import app.conversation_api as route
+    monkeypatch.setattr(route, "conversation", chat.conversation)
+    with TestClient(app) as client:
+        created = client.post("/api/assessment/start", json={"consent": True, "lang": "de"}).json()
+        session, headers = created["session"], {"Authorization": f"Bearer {created['access_token']}"}
+        before = client.post(f"/api/assessment/{session['id']}/skip", headers=headers,
+                             json={"revision": session["revision"], "command_id": "early", "kind": "skip"})
+        assert before.status_code == 409  # nothing to skip before the first question
+        current = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                              json={"revision": session["revision"], "command_id": "who", "text": "Über mich"}).json()["session"]
+        skipped = client.post(f"/api/assessment/{session['id']}/skip", headers=headers,
+                              json={"revision": current["revision"], "command_id": "s1", "kind": "skip"}).json()
+        dressing = skipped["session"]["answers"]["dressing"]
+        assert dressing["status"] == "unknown" and "übersprungen" in dressing["facts"]["unknown_reason"]
+        assert skipped["session"]["question_id"] == "body_care"
+        assert skipped["reply"].startswith("In Ordnung, diese Frage lassen wir aus.")
+        unknown = client.post(f"/api/assessment/{session['id']}/skip", headers=headers,
+                              json={"revision": skipped["session"]["revision"], "command_id": "s2", "kind": "dont_know"}).json()
+        assert "wusste es nicht" in unknown["session"]["answers"]["body_care"]["facts"]["unknown_reason"]
+        assert unknown["session"]["question_id"] == "medication"
+        assert unknown["reply"].startswith("Kein Problem")
+
+
+def test_session_log_records_question_and_exact_answer(ready, monkeypatch, tmp_path):
+    import json
+    from app import session_log
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="save", bridge="Good to hear", facts=Facts(ability="independent")))
+    body = ready("Ich ziehe mich allein an, Frau Muster hilft nie.", "one").json()
+    files = list((tmp_path / "sessions").glob("*.jsonl"))
+    assert len(files) == 1
+    events = [json.loads(line) for line in files[0].read_text(encoding="utf-8").splitlines()]
+    turn = next(event for event in events if event["event"] == "turn")
+    assert turn["answer"] == "Ich ziehe mich allein an, Frau Muster hilft nie."
+    assert turn["question_id"] == "dressing" and turn["next_question_id"] == "body_care"
+    assert turn["reply"] == body["reply"] and turn["chat"] and turn["input"] == "text"
+    assert "token" not in json.dumps(events).lower() or "access_token" not in json.dumps(events)

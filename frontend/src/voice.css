@@ -126,3 +126,24 @@
   .glass-orb, .glass-blob, .glass-lens::after, .glass-label { animation-duration:12s !important; }
   .glass-orb { animation:none; }
 }
+
+/* Progress for users: thin bar with "Question 3 of 8" (Progress.tsx). */
+.voice-progress { position:fixed; top:30px; left:50%; transform:translateX(-50%); z-index:1; display:flex; flex-direction:column; align-items:center; gap:6px; width:min(220px,40vw); }
+.voice-progress-track { width:100%; height:4px; border-radius:4px; background:#dfe7dc; overflow:hidden; }
+.voice-progress-fill { height:100%; border-radius:4px; background:var(--voice-green); transition:width .6s ease; }
+.voice-progress span { font-size:.72rem; color:var(--voice-muted); letter-spacing:.02em; white-space:nowrap; }
+
+/* Skip question / I don't know: one rounded figure, two halves, top right. */
+.voice-skip { position:fixed; top:70px; right:22px; z-index:2; display:flex; flex-direction:column; overflow:hidden; border:1px solid #d3dfd0; border-radius:16px; background:#fffefaee; box-shadow:0 4px 18px #23473e14; }
+.voice-skip button { border:0; background:transparent; color:var(--voice-ink); font-size:.8rem; padding:9px 16px; text-align:center; }
+.voice-skip button + button { border-top:1px solid #d3dfd0; }
+.voice-skip button:hover:not(:disabled) { background:#eef4ea; }
+@media (max-width:600px) { .voice-progress { top:26px; width:32vw; } .voice-skip { top:58px; right:12px; } .voice-skip button { font-size:.74rem; padding:8px 12px; } }
+
+/* Developer page (/dev) */
+.voice-dev-detail { font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; color:#9a4837; max-width:520px; }
+.dev-box { margin-bottom:6px; }
+.dev-body { margin-top:4px; padding:7px 9px; background:#fffefaf2; border:1px solid #dce4d7; border-radius:10px; box-shadow:0 6px 25px #23473e18; }
+.dev-questions { list-style:none; margin:5px 0 0; padding:0 !important; border:0 !important; box-shadow:none !important; background:none !important; max-height:none !important; }
+.dev-questions li.active { font-weight:700; }
+.model-switch .dev-fold { padding:0 6px; }

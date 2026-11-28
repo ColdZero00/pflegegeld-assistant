@@ -60,7 +60,10 @@ def configuration(response: Response):
 
 @router.post("/start", response_model=StartResponse, status_code=201)
 def start(req: StartRequest, response: Response):
-    return _call(response, lambda: assessment.store.create(req.lang))
+    result = _call(response, lambda: assessment.store.create(req.lang))
+    from . import session_log
+    session_log.write(result.session.id, "start", lang=req.lang, **session_log.model_info())
+    return result
 
 
 @router.get("/{session_id}", response_model=SessionSnapshot)
@@ -124,4 +127,7 @@ def finish(session_id: str, token: Token, response: Response):
     from .conversation import conversation
     conversation.delete(session_id)
     audio_turns.delete(session_id)
+    from . import session_log
+    session_log.write(session_id, "end")
+    session_log.forget(session_id)
     return Response(status_code=204, headers=NO_STORE)

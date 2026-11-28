@@ -35,8 +35,8 @@ def _question(identifier, de, en, prompt_de, prompt_en, guidance_de, guidance_en
 SECTIONS = [
     Section(id="personal_care", title={"de": "Persönliche Pflege", "en": "Personal care"}, questions=[
         _question("dressing", "An- und Auskleiden", "Dressing",
-                  "Wie klappt das An- und Ausziehen bei Ihnen?",
-                  "How do you manage getting dressed and undressed?",
+                  "Wie kommen Sie morgens mit dem Anziehen zurecht?",
+                  "How do you get on with getting dressed in the morning?",
                   "Umfasst Kleidung auswählen, anziehen und ausziehen. Hilfe kann körperlich sein, aus Erinnerungen oder Anleitung bestehen oder Aufsicht sein. Die übliche Aufgabenteilung belegt keinen Hilfebedarf.",
                   "Covers choosing clothes, putting them on and taking them off. Help may be physical, reminders or guidance, or supervision. Usual task sharing does not establish a care need.",
                   ["select_clothes", "put_on_clothes", "remove_clothes"]),
@@ -89,7 +89,7 @@ SECTIONS = [
 # The same questions about someone the user cares for. {who}: "your mother";
 # {nom}/{dat}: "Ihre Mutter"/"Ihrer Mutter".
 THIRD_PERSON_PROMPTS = {
-    "dressing": ("Wie klappt das An- und Ausziehen bei {dat}?", "How does {who} manage getting dressed and undressed?"),
+    "dressing": ("Wie kommt {nom} morgens mit dem Anziehen zurecht?", "How does {who} get on with getting dressed in the morning?"),
     "body_care": ("Wie kommt {nom} beim Waschen und bei der Körperpflege zurecht?", "How does {who} manage washing and personal hygiene?"),
     "medication": ("Wie kommt {nom} mit den Medikamenten zurecht?", "How does {who} manage taking medication?"),
     "toilet": ("Wie klappt der Toilettengang bei {dat}?", "How does {who} manage using the toilet?"),

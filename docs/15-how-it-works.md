@@ -34,7 +34,7 @@ Helper and person checks share that same single follow-up budget. Confirming a d
 
 | Part | Code | Notes |
 |---|---|---|
-| Frontend | `frontend/src/AssessmentApp.tsx` (voice conversation), `FormAssessmentApp.tsx` (typed form, `/?demo=forms`), `EstimateCard.tsx` | React + Vite + TypeScript. Served by FastAPI after `npm run build` |
+| Frontend | `frontend/src/AssessmentApp.tsx` (voice conversation), `Progress.tsx`, `ModelSwitch.tsx` (developer page `/dev`), `EstimateCard.tsx` | React + Vite + TypeScript. Served by FastAPI after `npm run build` |
 | Interview state | `backend/app/assessment.py` | 8 questions (`SECTIONS`), required fields, phases, revisions, review/repeat, RAM sessions with expiry |
 | Data contract | `backend/app/assessment_models.py` | `Facts`, `Answer`, `SessionSnapshot`. Mirrored in `frontend/src/assessmentTypes.ts` |
 | Conversation | `backend/app/conversation.py` | Facts-only prompt, one tool call per turn, tolerant parsing, fixed localized questions, subject detection |
@@ -45,7 +45,7 @@ Helper and person checks share that same single follow-up budget. Confirming a d
 | Rules | `rules/einstv.yaml`, `backend/app/assessment_rules.py` | Official hours per activity, question mapping, bands. **Plain code, no AI** |
 | Report | `backend/app/assessment_report.py` | PDF in RAM: estimate, overview, notes for the assessor, details, checklist, care diary |
 | Sharing | `scripts/start-laptop.ps1`, `share-local.ps1`, `backend/app/sharing.py` | Cloudflare HTTPS tunnel plus an invitation token, for phones and teammates |
-| Legacy demo | `backend/app/engine.py`, `api.py`, `report.py`, `frontend/src/App.tsx` | The first card prototype at `/?demo=legacy` |
+| Legacy backend | `backend/app/engine.py`, `api.py`, `report.py` | API of the first card prototype; its web page was removed |
 
 ## AI profiles
 

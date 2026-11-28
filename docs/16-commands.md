@@ -31,8 +31,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-local.ps1 
 | Open | What |
 |---|---|
 | http://127.0.0.1:8000 | Voice conversation |
-| http://127.0.0.1:8000/?demo=forms | Typed form (works without any AI) |
-| http://127.0.0.1:8000/?demo=legacy | First card prototype |
+| http://127.0.0.1:8000/dev | Developer page: model/voice switch, progress per question, timings |
 | http://127.0.0.1:8000/api/health | Which profile and models are active |
 | http://127.0.0.1:8000/docs | Interactive API docs |
 

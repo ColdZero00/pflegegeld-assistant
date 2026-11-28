@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import router
@@ -103,4 +104,10 @@ async def invalid_request(request: Request, error: RequestValidationError):
 
 # One-process hosting: if the frontend was built (frontend/dist), serve it from the same server.
 if settings.frontend_dist.exists():
+    @app.get("/dev", include_in_schema=False)
+    @app.get("/dev/", include_in_schema=False)
+    def developer_page():
+        """Same app with the developer panels (model switch, progress, timings)."""
+        return FileResponse(settings.frontend_dist / "index.html", headers={"Cache-Control": "no-store"})
+
     app.mount("/", StaticFiles(directory=settings.frontend_dist, html=True), name="frontend")

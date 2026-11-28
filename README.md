@@ -28,7 +28,7 @@ Fastest path on Windows: `.\scripts\setup-local.ps1` once, then `.\scripts\run-l
 
 Privacy: sessions and filtered conversation replies live temporarily in backend RAM, with inactivity expiry and explicit deletion. No patient files, browser storage or transcript logs are created. External AI is blocked if local filtering is missing, fails, or cannot preserve a useful description. Filtered care descriptions remain sensitive; redaction is not a guarantee of anonymity.
 
-The original ten-question card/calculator demo is preserved at **`/?demo=legacy`**. Its deterministic rule engine and PDF remain available; its rule table is still unverified. Both legacy Anthropic call paths now require local privacy filtering too.
+There are two pages: **`/`** is the minimal, friendly interview for users, and **`/dev`** is the same interview with developer panels (model and voice switch, progress per question, timings). The earlier typed form and card prototype were removed from the website.
 
 ## Setup once
 
@@ -46,7 +46,7 @@ python -m venv backend/.venv
 npm --prefix frontend ci
 ```
 
-**No API key needed** for the structured interview at `/?demo=forms`, section reviews and PDF. The legacy demo also supports mock extraction without a key. The default conversational screen requires configured AI and local privacy filtering.
+**No API key needed** with the `local` profile (Ollama + Qwen, Whisper, Piper). With OpenAI or Claude, the local privacy filter must be set up as well.
 
 If `.env` does not exist yet, copy `.env.example` to `.env`. If it already exists, keep it and fill in missing settings; do not overwrite your keys or model paths. The backend reads `.env` itself, regardless of VS Code's terminal environment-injection setting. `.env` is ignored by Git; `.env.example` is the shared template. Configuration changes require a server restart.
 
@@ -79,7 +79,7 @@ For laptop-only use, without a tunnel:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-local.ps1
 ```
 
-Open <http://127.0.0.1:8000>, or <http://127.0.0.1:8000/?demo=forms> for the form. Ctrl+C stops this local server. Both scripts use `backend/.venv` directly and recognize a portable Node installation under ignored `.tools/`; activating the virtual environment is optional.
+Open <http://127.0.0.1:8000>, or <http://127.0.0.1:8000/dev> for the developer page. Ctrl+C stops this local server. Both scripts use `backend/.venv` directly and recognize a portable Node installation under ignored `.tools/`; activating the virtual environment is optional.
 
 ## Development and validation
 
@@ -100,7 +100,7 @@ Slow answers or connection errors: see [timing and failure logs](docs/17-timing-
 ```
 backend/    FastAPI: RAM interview, OpenAI adapter, local filtering/ASR, ElevenLabs TTS, PDF, tests; legacy calculator
 rules/      einstv.yaml (activity hours, levels, amounts), questions.yaml, SOURCES.md  <- domain owner edits here
-frontend/   React + Vite + TypeScript: voice conversation, structured form and legacy card screen
+frontend/   React + Vite + TypeScript: the voice interview (/ for users, /dev for developers)
 demo/       fictional persona + scripted demo answers
 docs/       current setup/implementation guides; historical research, plans, MVP spec and pitch/
 scripts/    local/dev/sharing launchers and explicit model-asset setup

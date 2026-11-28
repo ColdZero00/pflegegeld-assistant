@@ -21,7 +21,7 @@ from pydantic import Field, ValidationError
 from . import assessment, debug_log
 from .assessment_models import Command, Facts, Localized, Model, SessionSnapshot, Subject
 from .config import settings
-from . import chat_providers
+from . import chat_providers, session_log
 from .privacy_guard import PrivacyBlocked, mask_local, sanitize_for_external
 from .subject import RELATIONS, Subject as _SubjectModel, classify as classify_subject, describe, is_self, \
     normalize, relations_in, same_person, source_for
@@ -414,6 +414,9 @@ def prompts_for(subject: Subject | None, lang: str, after: str | None = None) ->
     if after in ids:
         ids = ids[ids.index(after) + 1:] + ids[:ids.index(after) + 1]
     questions = [assessment.prompt_for(question_id, subject, lang) for question_id in ids]
+    if after is None:
+        first = assessment.prompt_for(next(iter(assessment.QUESTIONS)), subject, lang)
+        questions.insert(0, _join(_intro(subject, lang), first))
     order = ("help_type", "frequency", "reason", "ability", "diagnosed_dementia", "source_quote", "unknown_reason")
     if is_self(subject):
         follow_ups = [_FOLLOW_UPS[key][1 if lang == "en" else 0] for key in order if key in _FOLLOW_UPS]
@@ -434,6 +437,22 @@ def fixed_prompts(lang: str) -> frozenset[str]:
 
 def is_fixed_prompt(text: str, lang: str) -> bool:
     return lang in ("de", "en") and text in fixed_prompts(lang)
+
+
+def _intro(subject: Subject | None, lang: str) -> str:
+    """Said once before the first question, so it does not come too suddenly."""
+    if lang == "de":
+        about = "zu ganz alltäglichen Dingen" if is_self(subject) else f"dazu, wie {describe(subject, 'de', 'nom')} im Alltag zurechtkommt"
+        return (f"Danke! Ich stelle Ihnen jetzt ein paar kurze Fragen {about}. Es gibt keine falschen Antworten, "
+                "und wenn Sie etwas nicht wissen, ist das kein Problem. Wir fangen ganz einfach an.")
+    about = "about everyday things" if is_self(subject) else f"about how {describe(subject, 'en')} gets on in everyday life"
+    return (f"Thank you! I'll now ask you a few short questions {about}. There are no wrong answers, "
+            "and it's fine if you don't know something. Let's start with something simple.")
+
+
+def opening_prompt(snapshot: SessionSnapshot) -> str:
+    """The short introduction followed by the first question."""
+    return _join(_intro(snapshot.subject, snapshot.lang), current_question(snapshot))
 
 
 def startup_phrases() -> list[tuple[str, str]]:
@@ -619,6 +638,25 @@ def _model_failed(snapshot: SessionSnapshot) -> Proposal:
         if snapshot.lang == "de" else "Sorry, I didn't quite catch that just now."))
 
 
+class SkipRequest(Model):
+    revision: int = Field(ge=0)
+    command_id: str = Field(min_length=1, max_length=100)
+    kind: Literal["skip", "dont_know"]
+
+
+# Recorded as the reason in the report; the assessor can ask about it at the visit.
+_SKIP_REASONS = {
+    "skip": ("Frage übersprungen – bitte beim Begutachtungstermin klären.",
+             "Question skipped – please clarify at the assessment visit."),
+    "dont_know": ("Die befragte Person wusste es nicht – bitte beim Begutachtungstermin klären.",
+                  "The person answering did not know – please clarify at the assessment visit."),
+}
+_SKIP_BRIDGES = {
+    "skip": ("In Ordnung, diese Frage lassen wir aus.", "All right, let's leave this question out."),
+    "dont_know": ("Kein Problem, das ist völlig in Ordnung.", "No problem, that's completely fine."),
+}
+
+
 @dataclass
 class _Turns:
     lock: RLock = field(default_factory=RLock)
@@ -657,7 +695,51 @@ class Conversation:
             cache.results.popitem(last=False)
         _prepare_speech(response)
 
-    def turn(self, session_id: str, token: str, req: TurnRequest) -> TurnResponse:
+    def turn(self, session_id: str, token: str, req: TurnRequest, *, spoken: bool = False) -> TurnResponse:
+        """One answer, logged with the question it answered (logs/sessions, see session_log.py)."""
+        before = assessment.store.get(session_id, token)
+        started = time.monotonic()
+        entry = {"input": "voice" if spoken else "text", "question_id": before.question_id, "phase": before.phase,
+                 "asked": session_log.last_prompt(session_id), "answer": req.text, **session_log.model_info()}
+        try:
+            response = self._turn(session_id, token, req)
+        except Exception as error:
+            session_log.write(session_id, "turn_failed", **entry, ms=round((time.monotonic() - started) * 1000),
+                              status=getattr(error, "status_code", 500), reason=getattr(error, "reason", None)
+                              or type(error).__name__)
+            raise
+        after = response.session
+        answer = after.answers.get(before.question_id) if before.question_id else None
+        session_log.write(session_id, "turn", **entry, ms=round((time.monotonic() - started) * 1000),
+                          reply=response.reply, next_question_id=after.question_id, next_phase=after.phase,
+                          status=answer.status if answer else None,
+                          facts=answer.facts.model_dump(exclude_none=True, exclude={"source_quote"}) if answer else None)
+        session_log.asked(session_id, response.reply)
+        return response
+
+    def skip(self, session_id: str, token: str, req: "SkipRequest") -> TurnResponse:
+        """The person skips the question or says they don't know: recorded as unknown, then move on."""
+        snapshot = assessment.store.get(session_id, token)
+        if snapshot.phase != "interview" or not snapshot.question_id:
+            raise assessment.AssessmentError(409, "There is no open question to skip.")
+        if req.revision != snapshot.revision:
+            raise assessment.AssessmentError(409, "Stale session revision; refresh before submitting another answer")
+        reason = _SKIP_REASONS[req.kind][0 if snapshot.lang == "de" else 1]
+        facts = Facts(unknown_reason=reason, source=source_for(snapshot.subject))
+        unused = Localized(de=current_question(snapshot), en=current_question(snapshot))
+        after = assessment.store.interview_turn(session_id, token, req.revision, req.command_id, snapshot.question_id,
+                                                facts, unused, explicit_unknown=True)
+        reply = self._next_prompt(after)
+        bridge = _SKIP_BRIDGES[req.kind][0 if snapshot.lang == "de" else 1]
+        if settings.warm_replies:
+            reply = _join(bridge, reply)
+        current = assessment.store.touch(session_id, token, expected_revision=after.revision)
+        session_log.write(session_id, "skip", kind=req.kind, question_id=snapshot.question_id,
+                          asked=session_log.last_prompt(session_id), reply=reply, next_question_id=current.question_id)
+        session_log.asked(session_id, reply)
+        return TurnResponse(session=current, reply=reply, redacted_text="", privacy_redacted=False)
+
+    def _turn(self, session_id: str, token: str, req: TurnRequest) -> TurnResponse:
         snapshot = assessment.store.get(session_id, token)
         with self._lock:
             self.cleanup()
@@ -796,13 +878,13 @@ class Conversation:
         if asked_who and answer.kind not in {"self", "no"}:
             # Second step: which person. Any answer starts; unnamed falls back to "the person you care for".
             started = start(_SubjectModel(kind="other", relation=answer.relation or "person"))
-            return started, current_question(started)
+            return started, opening_prompt(started)
         if answer.kind == "self":
             started = start(_SubjectModel(kind="self"))
-            return started, current_question(started)
+            return started, opening_prompt(started)
         if answer.kind == "other" and answer.relation:
             started = start(_SubjectModel(kind="other", relation=answer.relation))
-            return started, current_question(started)
+            return started, opening_prompt(started)
         if answer.kind == "other":
             chosen = assessment.store.choose_subject(session_id, token, req.revision, req.command_id,
                                                      _SubjectModel(kind="other"), False)
