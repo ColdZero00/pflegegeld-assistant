@@ -25,6 +25,10 @@
 .voice-thinking { margin-top:22px; font-size:.8rem; color:var(--voice-muted); }
 .voice-mode-note { font-size:.73rem; color:var(--voice-muted); margin-top:22px; }
 .voice-composer { width:min(580px,100%); padding:20px 30px 50px; text-align:center; }
+.voice-choices { display:flex; justify-content:center; flex-wrap:wrap; gap:10px; margin:18px 0 4px; }
+.voice-choices button { border:1px solid #cfdccb; background:#fffefa; color:#23473e; border-radius:999px; padding:9px 18px; font-size:.95rem; cursor:pointer; }
+.voice-choices button:hover:not(:disabled) { background:#eef4ea; }
+.voice-choices button:disabled { opacity:.5; cursor:default; }
 .voice-mic { width:76px; height:76px; padding:23px; margin:0 auto; border-radius:46% 54% 58% 42% / 52% 39% 61% 48%; border:0; color:white; background:#287c50; box-shadow:0 5px 25px #23473e15; animation:voice-bubble 8s ease-in-out infinite; }
 .voice-mic.recording { color:#a04c36; background:#fff2ec; border-color:#e6b9a8; box-shadow:0 0 0 9px #a04c3608; }
 .voice-mic svg { display:block; width:28px; height:28px; }

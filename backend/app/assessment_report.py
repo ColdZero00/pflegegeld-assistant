@@ -11,6 +11,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 from .assessment import AssessmentError
 from .assessment_models import SessionSnapshot
+from .subject import is_self, relation_of
 
 TASK_LABELS = {
     "select_clothes": ("Kleidung auswählen", "Choose clothes"),
@@ -41,6 +42,18 @@ VALUES = {
 }
 
 
+
+def _subject_line(session, choose) -> str:
+    """Who the answers describe and who gave them (relationship only, never a name)."""
+    if is_self(session.subject):
+        return choose("Angaben über: die pflegebedürftige Person selbst (eigene Angaben)",
+                      "Answers about: the person receiving care (given by themselves)")
+    relation = relation_of(session.subject)
+    noun_de = relation.de_nom.split(" ", 1)[1]
+    noun_en = relation.en.removeprefix("your ").removeprefix("the ")
+    return choose(f"Angaben über eine betreute Person (Beziehung: {noun_de}), gemacht von der betreuenden Person",
+                  f"Answers about a person being cared for (relationship: {noun_en}), given by the person caring for them")
+
 def build_assessment_pdf(session: SessionSnapshot) -> bytes:
     if session.phase != "completed" or any(not answer.confirmed for answer in session.answers.values()):
         raise AssessmentError(409, "Confirm all sections before downloading the report")
@@ -69,7 +82,8 @@ def build_assessment_pdf(session: SessionSnapshot) -> bytes:
              paragraph(choose(
                  "Keine Stunden- oder Stufenberechnung: Der Fragebogen ist unvollständig und das rechtliche Regelwerk nicht verifiziert. Unbekannte Angaben bedeuten nicht, dass kein Hilfebedarf besteht. Teilhilfe, Anleitung und komplexe Fälle erfordern fachliche Prüfung.",
                  "No hours or level calculation: this questionnaire is incomplete and the legal rules are unverified. Unknown information does not mean no care need exists. Partial help, guidance and complex cases require professional review.")),
-             paragraph(choose("Fragebogenversion: Technischer Prototyp 1.0", "Questionnaire version: technical prototype 1.0"))]
+             paragraph(choose("Fragebogenversion: Technischer Prototyp 1.0", "Questionnaire version: technical prototype 1.0")),
+             paragraph(_subject_line(session, choose))]
     for section in session.sections:
         story += [Spacer(1, 4 * mm), paragraph(getattr(section.title, session.lang), "Heading1")]
         for question in section.questions:

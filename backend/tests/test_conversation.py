@@ -30,56 +30,78 @@ def interview(monkeypatch):
         yield client, session, headers
 
 
+ASK_SUBJECT = "Are we talking about you, or about someone you care for?"
+
+
 def test_pre_ready_questions_cannot_save_model_facts(interview, monkeypatch):
     client, session, headers = interview
     monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
-    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Readiness text must stay local"))
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Opening text must stay local"))
     result = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
                          json={"revision": 0, "command_id": "before-ready", "text": "How does this work?"})
     assert result.status_code == 200
     assert result.json()["session"]["phase"] == "awaiting_ready"
     assert result.json()["session"]["answers"] == {}
     assert result.json()["session"]["revision"] == 0
-    assert result.json()["reply"].endswith("Shall we start?")
+    assert result.json()["reply"].endswith(ASK_SUBJECT)
     assert result.json()["redacted_text"] == ""
 
 
-@pytest.mark.parametrize("lang,text", [("en", "Yes, please!"), ("en", "I'm ready."), ("de", "Ja, gerne!"), ("de", "Ich bin bereit."),
-                                       ("en", "yes, definetely?"), ("en", "Yes, definitely!"), ("en", "go on"),
-                                       ("en", "Can you help me?"), ("en", "No problem, go ahead"), ("en", "Sure, let's do it"),
-                                       ("de", "Ja, auf jeden Fall"), ("de", "Können Sie mir helfen?"), ("de", "Los geht's"),
-                                       ("de", "Weiter")])
-def test_spoken_readiness_starts_with_one_question_without_ai_credentials(interview, monkeypatch, lang, text):
+@pytest.mark.parametrize("lang,text,subject,expected", [
+    ("en", "About me", {"kind": "self", "relation": None}, "How do you manage getting dressed and undressed?"),
+    ("en", "Me, of course", {"kind": "self", "relation": None}, "How do you manage getting dressed and undressed?"),
+    ("de", "Über mich", {"kind": "self", "relation": None}, "Wie klappt das An- und Ausziehen bei Ihnen?"),
+    ("de", "Ich selbst", {"kind": "self", "relation": None}, "Wie klappt das An- und Ausziehen bei Ihnen?"),
+    ("en", "About my mother", {"kind": "other", "relation": "mother"}, "How does your mother manage getting dressed and undressed?"),
+    ("en", "I'm asking for my dad", {"kind": "other", "relation": "father"}, "How does your father manage getting dressed and undressed?"),
+    ("de", "Meine Mutter", {"kind": "other", "relation": "mother"}, "Wie klappt das An- und Ausziehen bei Ihrer Mutter?"),
+    ("de", "Es geht um meinen Mann", {"kind": "other", "relation": "husband"}, "Wie klappt das An- und Ausziehen bei Ihrem Mann?"),
+])
+def test_opening_answer_chooses_who_the_interview_is_about(interview, monkeypatch, lang, text, subject, expected):
     client, session, headers = interview
     if lang != session["lang"]:
         session = client.post(f"/api/assessment/{session['id']}/language", headers=headers,
                               json={"revision": session["revision"], "command_id": "language", "lang": lang}).json()
     monkeypatch.setattr(settings, "openai_api_key", "")
-    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Readiness must not call OpenAI"))
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("The opening must not call OpenAI"))
     monkeypatch.setattr(chat, "sanitize_for_external", lambda *_: pytest.fail("No external-bound text exists"))
-    request = {"revision": session["revision"], "command_id": "spoken-ready", "text": text}
+    request = {"revision": session["revision"], "command_id": "subject", "text": text}
     result = client.post(f"/api/assessment/{session['id']}/turn", headers=headers, json=request)
     assert result.status_code == 200
     body = result.json()
-    assert body["session"]["phase"] == "interview"
-    assert body["session"]["question_id"] == "dressing"
-    assert body["session"]["answers"] == {}
-    assert body["reply"] == assessment.QUESTIONS["dressing"].prompt.model_dump()[lang]
-    assert body["reply"].count("?") == 1
-    assert body["redacted_text"] == ""
+    assert body["session"]["phase"] == "interview" and body["session"]["question_id"] == "dressing"
+    assert body["session"]["subject"] == subject and body["session"]["answers"] == {}
+    assert body["reply"] == expected and body["redacted_text"] == ""
+    # The question list the browser shows is phrased the same way.
+    shown = body["session"]["sections"][0]["questions"][0]["prompt"][lang]
+    assert shown == expected
     retry = client.post(f"/api/assessment/{session['id']}/turn", headers=headers, json=request)
     assert retry.status_code == 200 and retry.json() == body
+
+
+def test_someone_else_asks_who_then_phrases_questions_about_them(interview, monkeypatch):
+    client, session, headers = interview
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("The opening must not call OpenAI"))
+    first = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                        json={"revision": 0, "command_id": "else", "text": "About someone else"}).json()
+    assert first["session"]["phase"] == "awaiting_ready" and first["reply"].startswith("Who is it")
+    second = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                         json={"revision": first["session"]["revision"], "command_id": "who", "text": "My grandma Rosa"}).json()
+    assert second["session"]["subject"] == {"kind": "other", "relation": "grandmother"}
+    assert second["reply"] == "How does your grandmother manage getting dressed and undressed?"
+    assert "Rosa" not in json.dumps(second)
 
 
 @pytest.mark.parametrize("text,expected", [("Not yet.", "Of course. Take your time."),
                                           ("No", "Of course. Take your time."),
                                           ("Wait a moment please", "Of course. Take your time."),
-                                          ("hmm", "Shall we start?"),
-                                          ("Yes, but I am not ready", "Shall we start?"),
-                                          ("Alice needs dressing help", "Shall we start?")])
-def test_readiness_waits_for_clear_assent_and_omits_private_input(interview, monkeypatch, text, expected):
+                                          ("hmm", ASK_SUBJECT),
+                                          ("Yes, definitely", "Gladly. " + ASK_SUBJECT),
+                                          ("Me, my daughter helps me", "Just to be sure: are we talking about you, or about your daughter?"),
+                                          ("Alice needs dressing help", ASK_SUBJECT)])
+def test_opening_waits_for_a_clear_answer_and_omits_private_input(interview, monkeypatch, text, expected):
     client, session, headers = interview
-    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Readiness text must stay local"))
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Opening text must stay local"))
     result = client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
                          json={"revision": 0, "command_id": "wait", "text": text})
     assert result.status_code == 200
@@ -87,6 +109,101 @@ def test_readiness_waits_for_clear_assent_and_omits_private_input(interview, mon
     assert body["session"]["phase"] == "awaiting_ready" and body["session"]["answers"] == {}
     assert body["session"]["revision"] == 0 and body["reply"] == expected
     assert body["redacted_text"] == "" and "Alice" not in result.text
+
+
+def _start(client, session, headers, text):
+    return client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                       json={"revision": session["revision"], "command_id": "subject-" + text, "text": text}).json()["session"]
+
+
+def _turn(client, session, headers, snapshot, text, command):
+    return client.post(f"/api/assessment/{session['id']}/turn", headers=headers,
+                       json={"revision": snapshot["revision"], "command_id": command, "text": text})
+
+
+def test_helper_doing_the_task_is_never_recorded_as_independent_without_asking(interview, monkeypatch):
+    """The reported bug: "My daughter buys groceries" was saved as if the user managed alone."""
+    client, session, headers = interview
+    snapshot = _start(client, session, headers, "About me")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="save", reply="Noted.", facts=Facts(ability="independent")))
+    result = _turn(client, session, headers, snapshot, "My daughter buys groceries and medication herself.", "daughter")
+    body = result.json()
+    assert result.status_code == 200 and body["session"]["answers"] == {}
+    assert body["session"]["revision"] == snapshot["revision"]
+    assert body["reply"] == "Just to check: do you do this yourself, or does your daughter do it for you?"
+    # The clarifying answer goes to the model with the subject in context, and is then saved.
+    seen = []
+
+    def dependent(current, text):
+        seen.append(current.subject.model_dump())
+        return chat.Proposal(action="clarify", reply="How often?", facts=Facts(ability="dependent", physical_help=True))
+
+    monkeypatch.setattr(chat, "propose", dependent)
+    after = _turn(client, session, headers, body["session"], "She does it for me, I can't go out.", "clarified").json()
+    assert seen == [{"kind": "self", "relation": None}]
+    assert after["session"]["answers"]["dressing"]["facts"]["ability"] == "dependent"
+    assert after["session"]["answers"]["dressing"]["facts"]["source"] == "self"
+
+
+def test_helper_check_about_another_person_names_both(interview, monkeypatch):
+    client, session, headers = interview
+    snapshot = _start(client, session, headers, "About my mother")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="save", reply="Noted.", facts=Facts(ability="independent")))
+    body = _turn(client, session, headers, snapshot, "I do that every morning.", "mine").json()
+    assert body["reply"] == "Just to check: does your mother do this without help, or do you do it?"
+    assert body["session"]["answers"] == {}
+
+
+def test_answer_about_a_different_person_asks_and_continues_when_the_same(interview, monkeypatch):
+    client, session, headers = interview
+    snapshot = _start(client, session, headers, "About me")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="check_subject", reply="?", facts=Facts()))
+    body = _turn(client, session, headers, snapshot, "My mother cannot dress herself.", "mismatch").json()
+    assert body["session"]["subject_check"] is True
+    assert body["reply"] == "Just to be sure: are we talking about you, or about your mother?"
+    monkeypatch.setattr(chat, "propose", lambda *_: pytest.fail("Confirming the person stays local"))
+    same = _turn(client, session, headers, body["session"], "About me", "same").json()
+    assert same["session"]["subject_check"] is False and same["session"]["subject"]["kind"] == "self"
+    assert same["reply"] == "Thanks, then let's continue. How do you manage getting dressed and undressed?"
+
+
+def test_changing_the_person_restarts_from_the_first_question(interview, monkeypatch):
+    client, session, headers = interview
+    snapshot = _start(client, session, headers, "About me")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="save", reply="Thanks.", facts=Facts(physical_help=False, guidance=False, supervision=False)))
+    saved = _turn(client, session, headers, snapshot, "No help needed.", "first").json()
+    assert saved["session"]["question_id"] == "body_care" and "dressing" in saved["session"]["answers"]
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(action="check_subject", reply="?", facts=Facts()))
+    checked = _turn(client, session, headers, saved["session"], "My father needs help showering.", "mismatch").json()
+    restarted = _turn(client, session, headers, checked["session"], "It is about my father", "switch").json()
+    assert restarted["session"]["subject"] == {"kind": "other", "relation": "father"}
+    assert restarted["session"]["answers"] == {} and restarted["session"]["question_id"] == "dressing"
+    assert restarted["reply"] == ("Thanks for clarifying. Then I'll start again from the beginning, this time about "
+                                  "your father. How does your father manage getting dressed and undressed?")
+
+
+def test_model_context_names_the_subject_and_follow_ups_use_third_person(interview, monkeypatch):
+    client, session, headers = interview
+    snapshot = _start(client, session, headers, "About my wife")
+    monkeypatch.setattr(chat, "sanitize_for_external", lambda text: text)
+    contexts = []
+
+    def capture(current, text):
+        contexts.append(chat.next_observation(current))
+        return chat.Proposal(action="clarify", reply="What kind of help does she need?", facts=Facts(ability="partial"))
+
+    monkeypatch.setattr(chat, "propose", capture)
+    body = _turn(client, session, headers, snapshot, "She struggles with buttons.", "partial").json()
+    assert body["session"]["answers"]["dressing"]["facts"]["source"] == "relative"
+    focused = chat.next_observation(chat.SessionSnapshot.model_validate(body["session"]))
+    assert focused["question"] == "What kind of help does your wife need: hands-on help, reminders, or someone nearby for safety?"
 
 
 def test_privacy_block_never_calls_provider_or_changes_state(interview, monkeypatch):

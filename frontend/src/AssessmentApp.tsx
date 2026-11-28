@@ -77,7 +77,7 @@ export default function AssessmentApp() {
   const phaseMessage = useCallback((next: AssessmentSession) => {
     if (next.phase === "section_review") return t.reviewIntro;
     if (next.phase === "completed") return t.complete;
-    if (next.phase === "awaiting_ready") return t.greeting;
+    if (next.phase === "awaiting_ready") return next.subject?.kind === "other" ? t.askWho : t.greeting;
     return next.sections.flatMap((s) => s.questions).find((q) => q.id === next.question_id)?.prompt[lang] ?? t.greeting;
   }, [lang, t]);
   const reset = useCallback(() => {
@@ -311,6 +311,12 @@ export default function AssessmentApp() {
               if (recordingSession) void recorder.start((audio) => void submitAudio(audio, recordingSession));
             }
           }}><MicIcon stop={recorder.recording} /></button>
+        {/* Who the interview is about: tap instead of speaking, at the start and when the assistant asks again. */}
+        {((session?.phase === "awaiting_ready" && !session.subject) || session?.subject_check) && !recorder.recording &&
+          <div className="voice-choices">
+            <button type="button" disabled={!canAnswer} onClick={() => void submit(t.aboutMeText)}>{t.aboutMe}</button>
+            <button type="button" disabled={!canAnswer} onClick={() => void submit(t.aboutOtherText)}>{t.aboutOther}</button>
+          </div>}
         <p className="voice-input-hint">{recorder.recording ? t.listening : recorder.starting ? t.recordingStarting : !serverSpeech ? t.serverSpeechUnavailable : recorder.availabilityReason === "secure" ? t.recordingSecure : !recorder.available ? t.recordingUnsupported : t.recordingHint}</p>
         <form className="voice-text-form" onSubmit={(event) => { event.preventDefault(); void submit(text); }}>
           <input type="text" aria-label={t.placeholder} placeholder={t.placeholder} maxLength={4000} value={text} disabled={!canAnswer || recorder.recording || recorder.starting} onChange={(event) => setText(event.target.value)} />

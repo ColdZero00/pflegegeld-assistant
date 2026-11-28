@@ -3,7 +3,10 @@ import type { AssessmentAnswer, Language } from "./assessmentTypes";
 export const voiceCopy = {
   de: {
     name: "Pflegegeld Assistent", start: "Gespräch beginnen",
-    greeting: "Hallo, darf ich Ihnen ein paar Fragen stellen?",
+    greeting: "Hallo! Geht es um Sie selbst oder um jemanden, den Sie betreuen?",
+    askWho: "Um wen geht es, zum Beispiel um Ihre Mutter, Ihren Vater oder Ihren Partner?",
+    aboutMe: "Über mich", aboutOther: "Über jemanden, den ich betreue",
+    aboutMeText: "Über mich", aboutOtherText: "Über jemand anderen",
     placeholder: "Oder schreiben Sie Ihre Antwort …", send: "Senden", mic: "Antwort aufnehmen", stop: "Aufnahme beenden und senden",
     listening: "Ich höre zu. Tippen Sie zum Beenden, oder machen Sie eine Sprechpause.", thinking: "Einen Moment …", speaking: "Der Assistent spricht",
     localUnavailable: "Lokale Spracherkennung nicht verfügbar. Bitte schreiben Sie Ihre Antwort.", voiceUnavailable: "Sprachausgabe nicht verfügbar. Die Buchstaben erscheinen als Text.",
@@ -49,7 +52,10 @@ export const voiceCopy = {
   },
   en: {
     name: "Pflegegeld Assistant", start: "Start a conversation",
-    greeting: "Hello, may I ask you a few questions?",
+    greeting: "Hello! Are we talking about you, or about someone you care for?",
+    askWho: "Who is it, for example your mother, your father or your partner?",
+    aboutMe: "About me", aboutOther: "About someone I care for",
+    aboutMeText: "About me", aboutOtherText: "About someone else",
     placeholder: "Or type your answer …", send: "Send", mic: "Record your answer", stop: "Finish recording and send",
     listening: "I'm listening. Tap to finish, or pause when you're done.", thinking: "One moment …", speaking: "The assistant is speaking",
     localUnavailable: "On-device speech recognition is unavailable. Please type your answer.", voiceUnavailable: "Speech playback is unavailable. The letters will appear as text.",

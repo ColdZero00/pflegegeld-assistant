@@ -72,7 +72,7 @@ def test_audio_size_and_header_validation(client, monkeypatch):
     assert send(client, base, headers, command="", data=b"a").status_code == 422
 
 
-@pytest.mark.parametrize("answer,expected_phase", [("Yes, please.", "interview"), ("Not yet.", "awaiting_ready")])
+@pytest.mark.parametrize("answer,expected_phase", [("About me, please.", "interview"), ("Not yet.", "awaiting_ready")])
 def test_spoken_readiness_is_local_and_recording_is_released(client, monkeypatch, answer, expected_phase):
     created = client.post("/api/assessment/start", json={"lang": "en", "consent": True}).json()
     base = f"/api/assessment/{created['session']['id']}"

@@ -62,6 +62,12 @@ class Answer(Model):
     confirmed: bool = False
 
 
+class Subject(Model):
+    """Who the interview is about. `relation` is a key from app.subject.RELATIONS, never a name."""
+    kind: Literal["self", "other"]
+    relation: str | None = Field(default=None, pattern=r"^[a-z_]{1,30}$")
+
+
 class SessionSnapshot(Model):
     id: str
     lang: Language
@@ -73,6 +79,9 @@ class SessionSnapshot(Model):
     answers: dict[str, Answer]
     missing_fields: list[str]
     expires_in_seconds: int
+    subject: Subject | None = None
+    # True while the assistant asks who the answers are about after an inconsistency.
+    subject_check: bool = False
 
 
 class StartRequest(Model):

@@ -51,6 +51,10 @@ export interface AssessmentSession {
   answers: Record<string, AssessmentAnswer>;
   missing_fields: string[];
   expires_in_seconds: number;
+  /** Who the interview is about; relation is a key such as "mother", never a name. */
+  subject?: { kind: "self" | "other"; relation: string | null } | null;
+  /** The assistant is asking who the answers are about after an inconsistency. */
+  subject_check?: boolean;
 }
 
 export interface SessionAccess {
