@@ -18,7 +18,8 @@ const t = copyModule.exports.voiceCopy.en;
 function harness({ holdFiller = false } = {}) {
   let slots = [], cursor = 0, dirty = true, effects = [], tree, timerId = 0, interaction = null;
   const timers = new Map(), requests = [], speeches = [], listeners = new Map();
-  let recordingComplete, playingFiller;
+  let recordingComplete, playingFiller, playingReply, holdReplies = false;
+  let recordingStarts = 0, manualStops = 0, storedInput = 'voice';
   const element = (type, props) => ({ type, props: props ?? {} });
   const ChatLog = () => null;
   const same = (a, b) => a && b && a.length === b.length && a.every((item, i) => Object.is(item, b[i]));
@@ -60,18 +61,27 @@ function harness({ holdFiller = false } = {}) {
     async deleteAssessment() {},
     sendAudioTurn() { const job = deferred(); requests.push(job); return job.promise; },
     sendConversationTurn() { const job = deferred(); requests.push(job); return job.promise; },
+    confirmAssessmentSection() { const job = deferred(); requests.push(job); return job.promise; },
   };
   const speech = {
     unlock() {},
-    stop() { playingFiller?.resolve(null); playingFiller = null; },
+    stop() { playingFiller?.resolve(null); playingFiller = null; playingReply?.resolve(null); playingReply = null; },
     speak(text, options) {
       speeches.push({ text, options }); options.onMode('elevenlabs');
       if (options.purpose === 'filler' && holdFiller) { playingFiller = deferred(); return playingFiller.promise; }
+      if (options.purpose === 'reply' && holdReplies) { playingReply = deferred(); return playingReply.promise; }
       return Promise.resolve('elevenlabs');
     },
   };
+  function deliverRecording() {
+    const complete = recordingComplete;
+    recordingComplete = null; recorder.recording = false; dirty = true;
+    complete?.(new Blob(['invented audio'], { type: 'audio/webm' }));
+  }
   const recorder = { available: true, recording: false, starting: false, error: '',
-    start(callback) { recordingComplete = callback; return Promise.resolve(); }, cancel() {}, finish() {} };
+    start(callback) { recordingStarts++; recordingComplete = callback; recorder.recording = true; dirty = true; return Promise.resolve(); },
+    cancel() { recordingComplete = null; recorder.recording = false; dirty = true; },
+    finish() { manualStops++; void Promise.resolve().then(deliverRecording); } };
   class Interaction {
     constructor() { this.id = '12345678'; interaction = this; }
     mark() {} end() { if (interaction === this) interaction = null; }
@@ -95,9 +105,11 @@ function harness({ holdFiller = false } = {}) {
       throw new Error('Unexpected import: ' + name);
     },
     window: { location: { search: '', hash: '', href: 'https://invented.example/' }, history: { replaceState() {} },
-      localStorage: { getItem: () => 'voice', setItem() {} },
+      localStorage: { getItem: () => storedInput, setItem(key, value) { if (key === 'pflegegeld-input') storedInput = value; } },
       setTimeout(fn, ms) { const id = ++timerId; timers.set(id, { fn, ms }); return id; },
-      clearTimeout(id) { timers.delete(id); }, setInterval: () => ++timerId, clearInterval() {},
+      clearTimeout(id) { timers.delete(id); },
+      setInterval(fn, ms) { const id = ++timerId; timers.set(id, { fn, ms, interval: true }); return id; },
+      clearInterval(id) { timers.delete(id); },
       addEventListener(name, fn) { listeners.set(name, fn); }, removeEventListener(name) { listeners.delete(name); } },
     document: { documentElement: {}, hidden: false }, navigator: { language: 'en' },
     URL, URLSearchParams, AbortController, Blob, Error,
@@ -120,8 +132,17 @@ function harness({ holdFiller = false } = {}) {
     assert.ok(button, 'button exists: ' + className); button.props.onClick();
   }
   return { requests, speeches, session, api, flush, nodes: () => nodes(tree), click,
+    get recordingStarts() { return recordingStarts; }, get manualStops() { return manualStops; },
+    get storedInput() { return storedInput; },
+    holdReplies() { holdReplies = true; },
+    async finishReply() { holdReplies = false; playingReply?.resolve('elevenlabs'); playingReply = null; await flush(); },
     async start() { render(); click('g-start-button'); await flush(); assert.equal(typeof recordingComplete, 'function'); },
-    async record() { recordingComplete(new Blob(['invented audio'], { type: 'audio/webm' })); await flush(); },
+    async record() { assert.equal(typeof recordingComplete, 'function'); deliverRecording(); await flush(); },
+    type(value) {
+      const input = nodes(tree).find(node => node.type === 'input');
+      assert.ok(input && !input.props.disabled, 'keyboard stays editable'); input.props.onChange({ target: { value } });
+    },
+    tick(ms) { [...timers.values()].filter(timer => timer.interval && timer.ms === ms).forEach(timer => timer.fn()); },
     async playFiller() {
       const entry = [...timers].find(([, value]) => value.ms === 2500);
       assert.ok(entry, 'slow answer schedules a filler'); timers.delete(entry[0]); entry[1].fn(); await flush();
@@ -180,11 +201,11 @@ function harness({ holdFiller = false } = {}) {
 
   const closed = harness({ holdFiller: true }); await closed.start(); await closed.record(); await closed.playFiller();
   closed.requests[0].resolve(closed.response()); await closed.flush();
-  closed.click('g-close'); await closed.flush(); await closed.finishFiller();
+  closed.click('g-reset'); await closed.flush(); await closed.finishFiller();
   assert.equal(closed.items.length, 0, 'finishing while a filler plays cannot bring old messages back');
 
   const late = harness(); await late.start(); await late.record();
-  late.click('g-close'); await late.flush(); late.requests[0].resolve(late.response()); await late.flush();
+  late.click('g-reset'); await late.flush(); late.requests[0].resolve(late.response()); await late.flush();
   assert.equal(late.items.length, 0, 'late responses cannot restore a finished conversation');
 
   const typed = harness(); await typed.start(); typed.click('g-input-switch'); await typed.flush();
@@ -194,5 +215,69 @@ function harness({ holdFiller = false } = {}) {
   typed.requests[0].resolve(typed.response()); await typed.flush();
   assert.equal(typed.items.filter(item => item.kind === 'say').length, 1, 'typed replies are shown once');
   assert.ok(typed.items.findIndex(item => item.text === 'I get dressed on my own.') < typed.items.findIndex(item => t.fillers.includes(item.text)));
-  console.log('Chat order checks passed: pending voice answers, slow/filler and fast replies, empty display text, failure and session-close races.');
+  const drafts = harness({ holdFiller: true }); await drafts.start(); drafts.click('g-input-switch'); await drafts.flush();
+  drafts.type('About me.'); await drafts.flush();
+  drafts.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} }); await drafts.flush();
+  assert.equal(drafts.nodes().find(node => node.type === 'input').props.value, '', 'submitted draft clears immediately');
+  drafts.type('My next answer'); await drafts.flush(); await drafts.playFiller();
+  drafts.type('My next answer is ready.'); await drafts.flush();
+  assert.equal(drafts.nodes().find(node => node.props.className === 'g-send').props.disabled, true, 'send waits for current turn');
+  drafts.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} }); await drafts.flush();
+  assert.equal(drafts.requests.length, 1, 'writing during processing cannot send competing answers');
+  drafts.holdReplies(); drafts.requests[0].resolve(drafts.response('About me.')); await drafts.flush();
+  await drafts.finishFiller();
+  drafts.type('Still writing while you speak.'); await drafts.flush();
+  assert.equal(drafts.nodes().find(node => node.props.className === 'g-send').props.disabled, true);
+  drafts.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} }); await drafts.flush();
+  assert.equal(drafts.requests.length, 1, 'speech does not enable a conflicting send');
+  await drafts.finishReply();
+  assert.equal(drafts.nodes().find(node => node.type === 'input').props.value, 'Still writing while you speak.');
+  assert.equal(drafts.nodes().find(node => node.props.className === 'g-send').props.disabled, false);
+
+  const manual = harness(); await manual.start();
+  const resetButton = manual.nodes().find(node => node.props.className === 'g-reset');
+  assert.equal(resetButton.props['aria-label'], t.restart);
+  assert.ok(manual.nodes().some(node => node.type === 'svg' && node.props['aria-hidden'] === 'true'), 'reset uses an accessible arrow icon');
+  manual.click('g-mic'); await manual.flush();
+  assert.equal(manual.manualStops, 1);
+  assert.equal(manual.requests.length, 1, 'manual stop submits the recording exactly once');
+  assert.equal(manual.storedInput, 'text', 'manual stop remembers keyboard preference');
+  manual.type('Draft after stopping'); await manual.flush(); manual.holdReplies();
+  manual.requests[0].resolve(manual.response()); await manual.flush();
+  manual.type('Draft during the spoken reply'); await manual.flush(); await manual.finishReply();
+  assert.equal(manual.recordingStarts, 1, 'microphone stays off after the reply to a manual stop');
+  assert.equal(manual.nodes().find(node => node.type === 'input').props.value, 'Draft during the spoken reply');
+  assert.equal(manual.storedInput, 'text');
+  manual.click('g-input-switch'); await manual.flush();
+  assert.equal(manual.recordingStarts, 2, 'explicitly choosing voice starts listening again');
+  assert.equal(manual.storedInput, 'voice');
+  await manual.record();
+  const next = manual.response('I manage.'); next.session.revision = 2;
+  manual.requests[1].resolve(next); await manual.flush();
+  assert.equal(manual.recordingStarts, 3, 'silence/automatic stop keeps voice mode for the next answer');
+
+  const failedDraft = harness(); await failedDraft.start(); failedDraft.click('g-mic'); await failedDraft.flush();
+  failedDraft.type('A typed retry'); await failedDraft.flush();
+  failedDraft.requests[0].reject(new failedDraft.api.NetworkFailure()); await failedDraft.flush();
+  assert.equal(failedDraft.nodes().find(node => node.type === 'input').props.value, 'A typed retry');
+  assert.equal(failedDraft.recordingStarts, 1, 'failure after manual stop also stays in keyboard mode');
+
+  const reviewDraft = harness(); await reviewDraft.start(); reviewDraft.click('g-input-switch'); await reviewDraft.flush();
+  reviewDraft.type('About me.'); await reviewDraft.flush();
+  reviewDraft.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} }); await reviewDraft.flush();
+  reviewDraft.type('Keep this new draft'); await reviewDraft.flush();
+  const reviewResponse = reviewDraft.response();
+  reviewResponse.session = { ...reviewResponse.session, phase: 'section_review', question_id: null, section_id: 'personal' };
+  reviewDraft.requests[0].resolve(reviewResponse); await reviewDraft.flush();
+  assert.equal(reviewDraft.nodes().find(node => node.type === 'input').props.value, 'Keep this new draft', 'draft remains visible at review');
+  for (let i = 0; i < 9; i++) { reviewDraft.tick(1000); await reviewDraft.flush(); }
+  assert.equal(reviewDraft.requests.length, 1, 'draft pauses automatic continuation');
+  reviewDraft.type(''); await reviewDraft.flush();
+  for (let i = 0; i < 7; i++) { reviewDraft.tick(1000); await reviewDraft.flush(); }
+  reviewDraft.tick(1000); reviewDraft.type('Typing on the last countdown tick'); await reviewDraft.flush();
+  assert.equal(reviewDraft.requests.length, 1, 'typing at zero prevents automatic continuation');
+  reviewDraft.type(''); await reviewDraft.flush();
+  for (let i = 0; i < 8; i++) { reviewDraft.tick(1000); await reviewDraft.flush(); }
+  assert.equal(reviewDraft.requests.length, 2, 'automatic continuation still works once the draft is cleared');
+  console.log('Chat checks passed: voice ordering, editable keyboard and drafts, manual-stop keyboard mode, reset and countdown races.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

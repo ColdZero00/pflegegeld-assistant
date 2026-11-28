@@ -31,7 +31,8 @@ body { margin:0; background:var(--g-bg); color:var(--g-ink); font:16px/1.5 "DM S
 .g-lang { display:flex; gap:2px; padding:2px; border:1px solid var(--g-line); border-radius:999px; background:#fff; }
 .g-lang button { border:0; background:transparent; border-radius:999px; padding:3px 9px; font-size:.75rem; font-weight:600; color:var(--g-muted); }
 .g-lang button[aria-pressed="true"] { background:var(--g-ink); color:#fff; }
-.g-close { border:0; background:transparent; font-size:1.6rem; line-height:1; padding:0 4px; color:var(--g-muted); }
+.g-reset { width:40px; height:40px; flex:none; display:grid; place-items:center; border:1px solid var(--g-line); border-radius:50%; background:transparent; color:var(--g-muted); }
+.g-reset:hover { background:var(--g-teal-bg); color:var(--g-teal-d); }
 .g-subbar { display:flex; align-items:center; gap:12px; padding:8px 16px; }
 .g-progress { flex:1; display:flex; flex-direction:column; gap:4px; min-width:0; }
 .g-progress-track { height:5px; border-radius:3px; background:var(--g-line); overflow:hidden; }
