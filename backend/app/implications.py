@@ -86,8 +86,21 @@ def confirmed(snapshot: SessionSnapshot, answer: str) -> Facts | None:
     return None
 
 
+# Activities done every day: someone who cannot do one at all needs that help every day.
+DAILY_ACTIVITIES = {"dressing", "body_care", "toilet", "meal_prep", "moving_inside", "medication"}
+
+
 def complete(question_id: str | None, facts: Facts) -> Facts:
     """Fill in parts of the same activity that follow from what was said."""
+    if question_id in DAILY_ACTIVITIES and facts.ability == "dependent":
+        # "Both arms are broken, she cannot do it herself": no need to ask how often or what kind.
+        update = {}
+        if facts.frequency is None:
+            update["frequency"] = "daily"
+        if not any(getattr(facts, key) is True for key in ("physical_help", "guidance", "supervision")) \
+                and facts.physical_help is None:
+            update["physical_help"] = True
+        facts = facts.model_copy(update=update)
     tasks = dict(facts.tasks or {})
     if question_id == "meal_prep" and tasks.get("eat_meal") == "dependent" and "prepare_meal" not in tasks:
         # Someone who must be fed cannot prepare a meal either.

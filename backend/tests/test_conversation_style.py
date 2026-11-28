@@ -326,3 +326,12 @@ def test_a_guessing_bridge_is_dropped_but_a_clear_partial_answer_is_not_called_n
     body = ready("My son helps with buttons.", "one").json()
     assert "probably" not in body["reply"]
     assert not any(body["reply"].startswith(option) for option in chat._NOT_UNDERSTOOD["en"])
+
+
+def test_model_saying_cannot_do_it_at_all_is_daily_without_asking_how_often(ready, monkeypatch):
+    monkeypatch.setattr(chat, "propose", lambda *_: chat.Proposal(
+        action="save", facts=Facts(ability="dependent", reason="Both arms are broken.")))
+    body = ready("Since both of her arms are broken, she cannot get dressed by herself at all.", "one").json()
+    dressing = body["session"]["answers"]["dressing"]
+    assert dressing["facts"]["frequency"] == "daily" and dressing["facts"]["physical_help"] is True
+    assert body["session"]["question_id"] == "body_care"

@@ -51,6 +51,8 @@ _CANNOT_AT_ALL = re.compile(
     r"(?:someone|somebody|jemand)\s+(?:needs?\s+to|has\s+to|must|muss)\s+(?:do\s+it|das|es)(?:\s+(?:für|for)\s+(?:ihn|sie|mich|him|her|me))?(?:\s+(?:machen|tun|übernehmen))?|"
     r"(?:i|we|ich|wir)\s+(?:do|does|mache|machen)\s+(?:it|everything|that|alles|das)\s+(?:for|für)\s+(?:him|her|ihn|sie)|"
     r"(?:gar\s+nichts|nothing)\s+(?:mehr\s+)?(?:selbst|allein|(?:him|her)self|on\s+(?:his|her)\s+own)", re.IGNORECASE)
+_CAUSE = re.compile(r"\b(?:weil|wegen|seit|seitdem|nach dem|nach der|da (?:sie|er|ich)|gebrochen|gelähmt|"
+                    r"because|since|due to|after (?:the|her|his|my)|broken|paralys)", re.IGNORECASE)
 # When the interview is about someone else, "I" in the answer is usually the helper.
 _HELPER_SELF = re.compile(r"\bich\b|\bwir\b|\bi\b|\bme\b|\bwe\b", re.IGNORECASE)
 _INDEPENDENT = re.compile(
@@ -123,9 +125,11 @@ def rules(snapshot: SessionSnapshot, text: str) -> FastResult | None:
         found = [name for name, pattern in _FREQUENCY.items() if pattern.search(text)]
         if len(found) == 1:
             return FastResult("rules", "save", Facts(frequency=found[0]), _bridge("help", snapshot))
-    if focus in ("ability", "help_type") and _words(text) <= 18 and _CANNOT_AT_ALL.search(text) \
+    if focus in ("ability", "help_type") and _words(text) <= 30 and _CANNOT_AT_ALL.search(text) \
             and not re.search(r"\b(?:aber|außer|nur|but|except|only|sometimes|manchmal)\b", text, re.IGNORECASE):
-        return FastResult("rules", "save", Facts(ability="dependent", physical_help=True), _bridge("help", snapshot))
+        # The answer's own words are the reason when they give one ("since both arms are broken").
+        reason = text if _CAUSE.search(text) else None
+        return FastResult("rules", "save", Facts(ability="dependent", physical_help=True, reason=reason), _bridge("help", snapshot))
     if snapshot.question_id == "supervision" and focus in ("ability", "help_type") and _words(text) <= 25 \
             and _NOT_ALONE.search(text):
         return FastResult("rules", "save", Facts(ability="dependent", supervision=True, frequency="daily", reason=text),

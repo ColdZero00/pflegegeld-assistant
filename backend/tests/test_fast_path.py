@@ -166,3 +166,13 @@ def test_a_watch_reminding_is_still_independent_medication():
 
 def test_das_weiss_ich_nicht_genau_is_unknown():
     assert fast_path.rules(snapshot(), "Das weiß ich nicht genau.").action == "unknown"
+
+
+def test_cannot_do_it_at_all_with_a_cause_needs_no_follow_up_question():
+    text = "I think since she got in the car crash, since both of her arms are currently broken, she cannot do it herself."
+    result = fast_path.rules(snapshot("dressing", subject=FATHER), text)
+    assert result.facts.ability == "dependent" and result.facts.reason == text
+    from app import implications
+    facts = implications.complete("dressing", result.facts)
+    assert facts.frequency == "daily" and facts.physical_help
+    assert fast_path.rules(snapshot("dressing", subject=FATHER), "Er kann es nicht selbst.").facts.reason is None
