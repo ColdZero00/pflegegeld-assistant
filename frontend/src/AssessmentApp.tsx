@@ -228,7 +228,7 @@ export default function AssessmentApp() {
         disabled={busy || reading || recorder.recording || recorder.starting} onClick={() => void switchLanguage(option)}>{option.toUpperCase()}</button>)}
     </nav>}
     {!started ? <section className="voice-welcome">
-      <p className="voice-brand">{t.name}</p>
+      <p className="voice-brand"><img className="voice-logo" src="/logo.png" alt="" width={56} height={56} /><span>{t.name}</span></p>
       <button className="voice-start" onClick={() => void start()} disabled={busy}><MicIcon /><span>{busy ? t.thinking : t.start}</span></button>
       <p className="voice-welcome-hint">{t.hint}</p><p className="voice-privacy">{t.privacy}</p>
       {error && <p className="voice-error" role="alert">{error} <a href={`?demo=forms&lang=${lang}${window.location.hash}`}>{t.form}</a></p>}

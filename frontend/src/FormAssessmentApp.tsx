@@ -547,7 +547,7 @@ export default function AssessmentApp() {
 
   return <div className="assessment-shell">
     <header className="app-header">
-      <span className="brand-mark"><Icon name="leaf" size={25} /></span>
+      <img className="brand-mark brand-logo" src="/logo.png" alt="" width={42} height={42} />
       <div className="brand-name">{t.name}<span className="brand-subtitle">{t.subtitle}</span></div>
       <div className="header-actions"><span className="prototype-badge">{t.prototype}</span>
         <div className="language-switch" aria-label={lang === "de" ? "Sprache" : "Language"}>

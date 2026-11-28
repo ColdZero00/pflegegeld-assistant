@@ -19,6 +19,7 @@
 .assessment-shell textarea:focus-visible, .assessment-shell select:focus-visible { outline: 3px solid #93bba7; outline-offset: 3px; }
 .assessment-shell .app-header { display: flex; align-items: center; gap: 12px; max-width: 1240px; margin: 0 auto; padding: 26px 36px; }
 .assessment-shell .brand-mark { display: grid; place-items: center; width: 42px; height: 42px; color: white; background: var(--ink); border-radius: 13px; flex: 0 0 auto; }
+.assessment-shell .brand-logo { padding: 0; background: none; object-fit: cover; }
 .assessment-shell .brand-name { font-size: 1.06rem; font-weight: 750; letter-spacing: -.035em; }
 .assessment-shell .brand-subtitle { display: block; margin-top: 2px; color: var(--muted); font-size: .72rem; font-weight: 450; letter-spacing: .02em; }
 .assessment-shell .header-actions { display: flex; align-items: center; gap: 14px; margin-left: auto; }
