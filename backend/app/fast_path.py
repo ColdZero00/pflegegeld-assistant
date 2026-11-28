@@ -19,7 +19,7 @@ import re
 
 import httpx
 
-from . import assessment, debug_log
+from . import answer_bank, assessment, debug_log
 from .assessment_models import Facts, SessionSnapshot
 from .config import settings
 from .subject import is_self, relations_in
@@ -84,6 +84,33 @@ def rules(snapshot: SessionSnapshot, text: str) -> FastResult | None:
     return None
 
 
+# ---------------------------------------------------------------- tier 1b: answer bank
+def bank(snapshot: SessionSnapshot, text: str) -> FastResult | None:
+    """An answer that is almost word for word a known frequent answer (rules/answer_bank.yaml)."""
+    if not settings.fast_engine:
+        return None
+    found = answer_bank.match(snapshot, text)
+    if not found:
+        return None
+    example, score = found
+    debug_log.note(answer_bank_score=round(score, 2))
+    facts = Facts.model_validate(example.facts)
+    kind = "independent" if facts.ability == "independent" else "help"
+    return FastResult("answer_bank", "save", facts, _bridge(kind, snapshot) if example.focus in ("ability", "help_type") else "")
+
+
+def _as_form(facts: dict) -> str:
+    """Show an example's facts in the small model's form vocabulary."""
+    names = {"physical_help": "physical_help", "guidance": "reminders_or_guidance", "supervision": "someone_nearby_for_safety"}
+    parts = [f"ability={facts['ability']}"] if facts.get("ability") else []
+    parts += [f"{names[key]}={'yes' if facts[key] else 'no'}" for key in names if key in facts]
+    if facts.get("frequency"):
+        parts.append(f"frequency={facts['frequency']}")
+    if "diagnosed_dementia" in facts:
+        parts.append(f"diagnosed_dementia={'yes' if facts['diagnosed_dementia'] else 'no'}")
+    return ", ".join(parts) or "nothing to note"
+
+
 # ---------------------------------------------------------------- tier 2: small local model
 _TRI = {"type": "string", "enum": ["yes", "no", "not_said"]}
 _SCHEMA = {
@@ -106,6 +133,8 @@ Rules: judge like an assessor. independent = manages alone. partial = needs help
 parts or sometimes (minor help with one small part is partial). dependent = someone must do
 most of it. Help given only out of habit is not a need. Use not_said for anything the answer
 does not say. reason: why it is hard, in the answer's own words, max 12 words, else "".
+Examples of how similar answers are noted:
+{examples}
 clear = false if the answer is vague, contradictory, off-topic, a question, or you are unsure.
 about_someone_else = true if it describes a different person's own abilities.
 Answer: {answer}"""
@@ -121,7 +150,10 @@ def fast_model(snapshot: SessionSnapshot, text: str, known: Facts | None) -> Fas
     asked = (snapshot.active_prompt.en if snapshot.active_prompt else question.prompt.en)
     who = "the user themselves" if is_self(snapshot.subject) else f"the person the user cares for ({snapshot.subject.relation})"
     known_text = json.dumps(known.model_dump(exclude_none=True, exclude={"source_quote", "source"}), ensure_ascii=False) if known else "{}"
-    prompt = _PROMPT.format(activity=question.label.en, asked=asked, who=who, known=known_text, answer=text[:1500])
+    shots = "\n".join(f"- \"{example.text}\" -> {_as_form(example.facts)}"
+                      for example in answer_bank.examples(snapshot, text)) or "- (none)"
+    prompt = _PROMPT.format(activity=question.label.en, asked=asked, who=who, known=known_text, answer=text[:1500],
+                            examples=shots)
     base = settings.local_llm_base_url.rstrip("/").removesuffix("/v1")
     try:
         with debug_log.step("fast_model"), httpx.Client(timeout=settings.fast_llm_timeout_seconds) as client:

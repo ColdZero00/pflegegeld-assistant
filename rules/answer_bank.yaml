@@ -1,0 +1,269 @@
+# Frequent answers with how an assessor would note them (backend/app/answer_bank.py).
+#
+# Written by the team as synthetic examples (no real people). Used two ways:
+#   1. An answer that is very close to one here is decided at once, without a model.
+#   2. Otherwise the most similar examples are shown to the small model as guidance.
+# Every entry only PROPOSES facts; the interview state machine still validates them.
+#
+# q:     question id, or "*" for answers that fit any activity
+# focus: what was asked: ability (the main question / how it goes), help_type, frequency,
+#        reason, diagnosed_dementia
+# facts: the observation (fields as in assessment_models.Facts)
+# de_self / de_other / en_self / en_other: phrasings about oneself or about the person cared for
+#
+# Labelling rules (keep them when adding entries):
+# - help with one small part (one button, drying the back, socks) is partial, never dependent
+# - dependent only when someone does most of the activity or must be there throughout
+# - help out of habit is not a need: leave those to the model (not in this bank)
+# - never add a frequency or reason the answer does not say
+
+entries:
+  # ------------------------------------------------------------------ any activity
+  - {q: "*", focus: ability, facts: {ability: independent},
+     de_self: ["Das mache ich alles selbst.", "Das schaffe ich allein.", "Das geht ohne Hilfe.", "Da brauche ich keine Hilfe.", "Das klappt gut, kein Problem.", "Ganz normal, das mache ich selbst."],
+     de_other: ["Das macht sie alles selbst.", "Das schafft sie allein.", "Das macht er selbst.", "Da braucht sie keine Hilfe.", "Das klappt bei ihr gut.", "Das geht bei ihm ohne Hilfe."],
+     en_self: ["I do all of that myself.", "I can manage that on my own.", "I don't need any help with that.", "That works fine, no problem.", "I do it by myself."],
+     en_other: ["She does all of that herself.", "She manages that on her own.", "He does it by himself.", "She doesn't need any help with that.", "That works fine for her."]}
+
+  # ------------------------------------------------------------------ generic follow-ups
+  - {q: "*", focus: frequency, facts: {frequency: daily},
+     de_self: ["Jeden Tag.", "Täglich.", "Jeden Morgen.", "Jeden Abend.", "Morgens und abends.", "Eigentlich jeden Tag.", "Mehrmals am Tag."],
+     de_other: ["Jeden Tag.", "Täglich.", "Jeden Morgen.", "Jeden Abend.", "Morgens und abends.", "Eigentlich jeden Tag.", "Mehrmals am Tag."],
+     en_self: ["Every day.", "Daily.", "Every morning.", "Every evening.", "Morning and evening.", "Pretty much every day.", "Several times a day."],
+     en_other: ["Every day.", "Daily.", "Every morning.", "Every evening.", "Morning and evening.", "Pretty much every day.", "Several times a day."]}
+  - {q: "*", focus: frequency, facts: {frequency: weekly},
+     de_self: ["Einmal in der Woche.", "Ein paar Mal in der Woche.", "Zweimal pro Woche.", "Jede Woche.", "Wöchentlich."],
+     de_other: ["Einmal in der Woche.", "Ein paar Mal in der Woche.", "Zweimal pro Woche.", "Jede Woche.", "Wöchentlich."],
+     en_self: ["Once a week.", "A few times a week.", "Twice a week.", "Every week.", "Weekly."],
+     en_other: ["Once a week.", "A few times a week.", "Twice a week.", "Every week.", "Weekly."]}
+  - {q: "*", focus: frequency, facts: {frequency: occasional},
+     de_self: ["Nur manchmal.", "Ab und zu.", "Selten.", "Hin und wieder.", "Nur an schlechten Tagen."],
+     de_other: ["Nur manchmal.", "Ab und zu.", "Selten.", "Hin und wieder.", "Nur an schlechten Tagen."],
+     en_self: ["Only sometimes.", "Now and then.", "Rarely.", "Once in a while.", "Only on bad days."],
+     en_other: ["Only sometimes.", "Now and then.", "Rarely.", "Once in a while.", "Only on bad days."]}
+  - {q: "*", focus: help_type, facts: {physical_help: true},
+     de_self: ["Jemand muss mit anpacken.", "Man muss mir dabei helfen.", "Jemand hilft mir körperlich dabei."],
+     de_other: ["Ich muss mit anpacken.", "Ich helfe ihr dabei.", "Ich mache das für sie.", "Ich helfe ihm körperlich dabei."],
+     en_self: ["Someone has to do it with me.", "Someone helps me physically.", "I need hands-on help."],
+     en_other: ["I have to do it with her.", "I help her with it.", "I do it for her.", "I help him physically."]}
+  - {q: "*", focus: help_type, facts: {guidance: true},
+     de_self: ["Man muss mich daran erinnern.", "Ich brauche jemanden, der mich erinnert.", "Ich vergesse es sonst."],
+     de_other: ["Ich muss sie daran erinnern.", "Ich erinnere sie jedes Mal.", "Man muss es ihr sagen, sonst vergisst sie es.", "Ich muss ihn erinnern."],
+     en_self: ["Someone has to remind me.", "I need reminders.", "I forget it otherwise."],
+     en_other: ["I have to remind her.", "I remind her every time.", "She forgets unless someone tells her.", "I have to remind him."]}
+  - {q: "*", focus: help_type, facts: {supervision: true},
+     de_self: ["Es sollte jemand dabei sein, falls ich stürze.", "Ich brauche jemanden in der Nähe, zur Sicherheit."],
+     de_other: ["Es muss jemand dabei sein, falls sie stürzt.", "Ich bleibe zur Sicherheit in der Nähe.", "Jemand muss aufpassen."],
+     en_self: ["Someone should be there in case I fall.", "I need someone nearby to be safe."],
+     en_other: ["Someone has to be there in case she falls.", "I stay nearby to be safe.", "Someone has to keep an eye on her."]}
+  - {q: "*", focus: diagnosed_dementia, facts: {diagnosed_dementia: true},
+     de_self: ["Ja, der Arzt hat eine Demenz festgestellt.", "Ja, Alzheimer wurde diagnostiziert.", "Ja, das wurde vom Neurologen festgestellt."],
+     de_other: ["Ja, der Arzt hat bei ihr eine Demenz festgestellt.", "Ja, sie hat die Diagnose Alzheimer.", "Ja, er hat eine Demenz, das ist diagnostiziert."],
+     en_self: ["Yes, the doctor diagnosed dementia.", "Yes, I was diagnosed with Alzheimer's.", "Yes, a neurologist confirmed it."],
+     en_other: ["Yes, the doctor diagnosed her with dementia.", "Yes, she has an Alzheimer's diagnosis.", "Yes, he was diagnosed with dementia."]}
+  - {q: "*", focus: diagnosed_dementia, facts: {diagnosed_dementia: false},
+     de_self: ["Nein.", "Nein, das nicht.", "Nein, da wurde nichts festgestellt.", "Nein, keine Demenz."],
+     de_other: ["Nein.", "Nein, das nicht.", "Nein, da wurde nichts festgestellt.", "Nein, sie hat keine Demenz.", "Nein, er hat keine Diagnose."],
+     en_self: ["No.", "No, not that.", "No, nothing like that was diagnosed.", "No, no dementia."],
+     en_other: ["No.", "No, not that.", "No, nothing like that was diagnosed.", "No, she doesn't have dementia.", "No, he has no diagnosis."]}
+
+  # ------------------------------------------------------------------ dressing
+  - {q: dressing, focus: ability, facts: {ability: independent},
+     de_self: ["Ich ziehe mich allein an.", "Anziehen geht noch gut allein.", "Ich ziehe mich ganz normal selbst an."],
+     de_other: ["Sie zieht sich allein an.", "Sie zieht sich selbst an.", "Er zieht sich allein an, das geht gut.", "Anziehen kann sie noch allein."],
+     en_self: ["I get dressed on my own.", "I can still dress myself.", "Getting dressed is fine, I do it myself."],
+     en_other: ["She gets dressed on her own.", "She dresses herself.", "He dresses himself, that works fine.", "She can still dress herself."]}
+  - {q: dressing, focus: ability, facts: {ability: partial, physical_help: true, tasks: {put_on_clothes: partial}},
+     de_self: ["Bei den Knöpfen brauche ich Hilfe.", "Socken und Schuhe schaffe ich nicht mehr allein.", "Beim Anziehen der Strümpfe hilft mir jemand."],
+     de_other: ["Bei den Knöpfen muss ich ihr helfen.", "Socken und Schuhe ziehe ich ihr an.", "Bei den Strümpfen helfe ich ihr.", "Die Schuhe muss ich ihm zubinden."],
+     en_self: ["I need help with buttons.", "I can't do socks and shoes on my own anymore.", "Someone helps me with my stockings."],
+     en_other: ["I have to help her with the buttons.", "I put her socks and shoes on.", "I help her with her stockings.", "I have to tie his shoes."]}
+  - {q: dressing, focus: ability, facts: {ability: partial, guidance: true, tasks: {select_clothes: partial}},
+     de_self: ["Ich muss mir die Kleidung herrichten lassen.", "Man muss mir sagen, was ich anziehen soll."],
+     de_other: ["Ich lege ihr die Kleidung hin, anziehen kann sie sich dann selbst.", "Ich muss ihr sagen, was sie anziehen soll.", "Sonst zieht sie Sachen falsch herum an, ich muss sie anleiten."],
+     en_self: ["Someone has to lay out my clothes.", "Someone has to tell me what to wear."],
+     en_other: ["I lay out her clothes, then she can dress herself.", "I have to tell her what to put on.", "Otherwise she puts things on wrong, I have to guide her."]}
+  - {q: dressing, focus: ability, facts: {ability: dependent, physical_help: true},
+     de_self: ["Ich werde komplett angezogen.", "Anziehen geht gar nicht mehr allein."],
+     de_other: ["Ich ziehe sie komplett an.", "Sie kann sich gar nicht mehr allein anziehen.", "Ich muss ihn ganz anziehen und ausziehen."],
+     en_self: ["Someone has to dress me completely.", "I can't get dressed on my own at all anymore."],
+     en_other: ["I dress her completely.", "She can't dress herself at all anymore.", "I have to dress and undress him completely."]}
+
+  # ------------------------------------------------------------------ body care
+  - {q: body_care, focus: ability, facts: {ability: independent},
+     de_self: ["Ich wasche und dusche mich allein.", "Duschen geht allein.", "Körperpflege mache ich selbst."],
+     de_other: ["Sie wäscht sich allein.", "Sie duscht allein, das klappt.", "Er wäscht sich selbst."],
+     en_self: ["I wash and shower on my own.", "I can shower by myself.", "I take care of my own hygiene."],
+     en_other: ["She washes herself.", "She showers on her own, that works.", "He washes himself."]}
+  - {q: body_care, focus: ability, facts: {ability: partial, physical_help: true, tasks: {shower_or_bath: partial}},
+     de_self: ["In die Dusche hinein brauche ich Hilfe.", "Beim Duschen muss mir jemand helfen.", "Rücken und Füße waschen kann ich nicht mehr."],
+     de_other: ["Beim Duschen helfe ich ihr.", "In die Badewanne muss ich ihr helfen.", "Beine und Füße wasche ich ihr.", "Beim Rein- und Raussteigen aus der Dusche helfe ich ihm."],
+     en_self: ["I need help getting into the shower.", "Someone has to help me shower.", "I can't wash my back and feet anymore."],
+     en_other: ["I help her shower.", "I have to help her into the bath.", "I wash her legs and feet.", "I help him in and out of the shower."]}
+  - {q: body_care, focus: ability, facts: {ability: partial, supervision: true},
+     de_self: ["Beim Duschen sollte jemand in der Nähe sein, ich habe Angst zu stürzen."],
+     de_other: ["Beim Duschen bleibe ich in der Nähe, falls sie ausrutscht.", "Allein duschen lasse ich sie nicht mehr, ich passe auf."],
+     en_self: ["Someone should be nearby when I shower, I'm afraid of falling."],
+     en_other: ["I stay close when she showers in case she slips.", "I don't let her shower alone anymore, I keep an eye on her."]}
+  - {q: body_care, focus: ability, facts: {ability: partial, guidance: true},
+     de_self: ["Ich vergesse das Waschen manchmal, man muss mich erinnern."],
+     de_other: ["Ich muss sie ans Waschen erinnern.", "Sie vergisst sich zu waschen, ich muss es ihr sagen.", "Zähneputzen vergisst sie, ich erinnere sie."],
+     en_self: ["I sometimes forget to wash, someone has to remind me."],
+     en_other: ["I have to remind her to wash.", "She forgets to wash, I have to tell her.", "She forgets to brush her teeth, I remind her."]}
+  - {q: body_care, focus: ability, facts: {ability: dependent, physical_help: true},
+     de_self: ["Ich werde ganz gewaschen.", "Waschen kann ich mich gar nicht mehr selbst."],
+     de_other: ["Ich wasche sie komplett.", "Sie wird von mir ganz gewaschen.", "Er kann sich gar nicht mehr selbst waschen."],
+     en_self: ["Someone has to wash me completely.", "I can't wash myself at all anymore."],
+     en_other: ["I wash her completely.", "I do all of her washing.", "He can't wash himself at all anymore."]}
+
+  # ------------------------------------------------------------------ medication
+  - {q: medication, focus: ability, facts: {ability: independent, reason: "Nimmt keine Medikamente"},
+     de_self: ["Ich nehme keine Medikamente.", "Medikamente brauche ich keine."],
+     de_other: ["Sie nimmt keine Medikamente.", "Er braucht keine Medikamente."],
+     en_self: ["I don't take any medication.", "I don't need any medication."],
+     en_other: ["She doesn't take any medication.", "He doesn't need any medication."]}
+  - {q: medication, focus: ability, facts: {ability: independent},
+     de_self: ["Meine Tabletten nehme ich selbst.", "Medikamente richte ich mir selbst her."],
+     de_other: ["Ihre Tabletten nimmt sie selbst.", "Die Medikamente richtet sie sich selbst her.", "Er nimmt seine Tabletten allein."],
+     en_self: ["I take my tablets myself.", "I sort my medication myself."],
+     en_other: ["She takes her tablets herself.", "She sorts her medication herself.", "He takes his pills on his own."]}
+  - {q: medication, focus: ability, facts: {ability: partial, guidance: true},
+     de_self: ["Ich vergesse die Tabletten, man muss mich erinnern.", "Meine Tochter erinnert mich an die Medikamente."],
+     de_other: ["Ich muss sie an die Tabletten erinnern.", "Ich erinnere sie jedes Mal an die Medikamente.", "Sie vergisst die Tabletten, wenn ich nicht daran erinnere."],
+     en_self: ["I forget my tablets, someone has to remind me.", "My daughter reminds me to take my medication."],
+     en_other: ["I have to remind her to take her tablets.", "I remind her about her medication every time.", "She forgets her pills unless I remind her."]}
+  - {q: medication, focus: ability, facts: {ability: partial, physical_help: true, tasks: {organise_medication: dependent}},
+     de_self: ["Die Tabletten richtet mir jemand in der Wochenbox her.", "Meine Tochter richtet die Medikamente her, nehmen kann ich sie selbst."],
+     de_other: ["Ich richte ihr die Tabletten in der Wochenbox her.", "Ich stelle die Medikamente her, nehmen kann sie sie selbst.", "Die Tabletten richte ich ihm jede Woche her."],
+     en_self: ["Someone sorts my tablets into a weekly box.", "My daughter prepares the medication, I can take it myself."],
+     en_other: ["I sort her tablets into a weekly pill box.", "I prepare the medication, she can take it herself.", "I set up his pills every week."]}
+  - {q: medication, focus: ability, facts: {ability: dependent, physical_help: true, supervision: true},
+     de_self: ["Mir muss man die Tabletten geben und schauen, dass ich sie nehme."],
+     de_other: ["Ich gebe ihr die Tabletten und schaue, dass sie sie nimmt.", "Ich muss danebenstehen, sonst nimmt sie die Medikamente nicht.", "Ich gebe ihm jede Tablette einzeln."],
+     en_self: ["Someone has to hand me the tablets and check that I take them."],
+     en_other: ["I give her the tablets and make sure she takes them.", "I have to stand next to her or she won't take them.", "I hand him every tablet."]}
+
+  # ------------------------------------------------------------------ toilet
+  - {q: toilet, focus: ability, facts: {ability: independent},
+     de_self: ["Auf die Toilette gehe ich allein.", "Toilette geht allein, kein Problem."],
+     de_other: ["Sie geht allein auf die Toilette.", "Toilette schafft sie allein.", "Er geht selbst auf die Toilette."],
+     en_self: ["I use the toilet on my own.", "The toilet is fine, I manage alone."],
+     en_other: ["She uses the toilet on her own.", "She manages the toilet herself.", "He goes to the toilet by himself."]}
+  - {q: toilet, focus: ability, facts: {ability: partial, physical_help: true, tasks: {use_toilet: partial}},
+     de_self: ["Beim Hinsetzen und Aufstehen von der Toilette brauche ich Hilfe.", "Mir muss jemand von der Toilette aufhelfen."],
+     de_other: ["Ich helfe ihr beim Hinsetzen und Aufstehen von der Toilette.", "Ich muss ihr von der Toilette aufhelfen.", "Beim Saubermachen danach helfe ich ihr."],
+     en_self: ["I need help sitting down and getting up from the toilet.", "Someone has to help me up from the toilet."],
+     en_other: ["I help her sit down and get up from the toilet.", "I have to help her up from the toilet.", "I help her clean up afterwards."]}
+  - {q: toilet, focus: ability, facts: {ability: partial, physical_help: true, tasks: {incontinence_care: partial}},
+     de_self: ["Ich trage Einlagen, beim Wechseln brauche ich Hilfe."],
+     de_other: ["Sie trägt Einlagen, die wechsle ich ihr.", "Ich wechsle ihr die Inkontinenzeinlagen.", "Er braucht Windeln, die wechsle ich."],
+     en_self: ["I wear pads and need help changing them."],
+     en_other: ["She wears pads, I change them for her.", "I change her incontinence pads.", "He needs pads, I change them."]}
+  - {q: toilet, focus: ability, facts: {ability: dependent, physical_help: true, tasks: {use_toilet: dependent, incontinence_care: dependent}},
+     de_self: ["Auf die Toilette komme ich nur mit Hilfe, und ich trage Windeln."],
+     de_other: ["Ich bringe sie jedes Mal zur Toilette und mache sie sauber, sie trägt auch Windeln.", "Toilette geht nur mit mir, und die Windeln wechsle ich auch."],
+     en_self: ["I can only use the toilet with help, and I wear incontinence pants."],
+     en_other: ["I take her to the toilet every time and clean her, she also wears pads.", "The toilet only works with me, and I change the pads too."]}
+
+  # ------------------------------------------------------------------ meals
+  - {q: meal_prep, focus: ability, facts: {ability: independent},
+     de_self: ["Kochen und essen kann ich noch selbst.", "Ich koche mir selbst."],
+     de_other: ["Sie kocht noch selbst.", "Kochen und essen schafft sie allein.", "Er macht sich sein Essen selbst."],
+     en_self: ["I can still cook and eat on my own.", "I cook for myself."],
+     en_other: ["She still cooks for herself.", "She manages cooking and eating on her own.", "He makes his own food."]}
+  - {q: meal_prep, focus: ability, facts: {ability: partial, physical_help: true, tasks: {prepare_meal: dependent, eat_meal: independent}},
+     de_self: ["Kochen kann ich nicht mehr, aber essen geht allein.", "Das Essen bekomme ich gebracht, essen kann ich selbst."],
+     de_other: ["Ich koche für sie, essen kann sie allein.", "Das Kochen übernehme ich, essen tut sie selbst.", "Ich bereite das Essen zu, er isst dann allein."],
+     en_self: ["I can't cook anymore, but I can eat on my own.", "My meals are brought to me, I can eat by myself."],
+     en_other: ["I cook for her, she can eat on her own.", "I do the cooking, she eats by herself.", "I prepare the food, then he eats alone."]}
+  - {q: meal_prep, focus: ability, facts: {ability: partial, physical_help: true, tasks: {eat_meal: partial}},
+     de_self: ["Das Fleisch muss mir jemand schneiden."],
+     de_other: ["Ich muss ihr das Essen klein schneiden.", "Das Fleisch schneide ich ihr.", "Beim Essen muss ich ihm helfen."],
+     en_self: ["Someone has to cut up my meat."],
+     en_other: ["I have to cut up her food.", "I cut her meat for her.", "I have to help him with eating."]}
+  - {q: meal_prep, focus: ability, facts: {ability: partial, guidance: true, tasks: {eat_meal: partial}},
+     de_self: ["Ich vergesse oft zu essen, man muss mich erinnern."],
+     de_other: ["Ich muss sie ans Essen und Trinken erinnern.", "Sie vergisst zu essen, wenn ich nicht daran erinnere."],
+     en_self: ["I often forget to eat, someone has to remind me."],
+     en_other: ["I have to remind her to eat and drink.", "She forgets to eat unless I remind her."]}
+  - {q: meal_prep, focus: ability, facts: {ability: dependent, physical_help: true, tasks: {prepare_meal: dependent, eat_meal: dependent}},
+     de_self: ["Ich werde gefüttert."],
+     de_other: ["Ich koche und muss ihr das Essen auch eingeben.", "Sie muss gefüttert werden.", "Ich mache das Essen und reiche es ihm an."],
+     en_self: ["Someone has to feed me."],
+     en_other: ["I cook and also have to feed her.", "She has to be fed.", "I make the food and feed it to him."]}
+
+  # ------------------------------------------------------------------ moving inside
+  - {q: moving_inside, focus: ability, facts: {ability: independent},
+     de_self: ["In der Wohnung gehe ich allein.", "Ich bewege mich in der Wohnung ohne Hilfe."],
+     de_other: ["In der Wohnung geht sie allein.", "Sie bewegt sich in der Wohnung ohne Hilfe.", "Er geht in der Wohnung allein herum."],
+     en_self: ["I walk around the flat on my own.", "I get around at home without help."],
+     en_other: ["She walks around the flat on her own.", "She gets around at home without help.", "He moves around the house by himself."]}
+  - {q: moving_inside, focus: ability, facts: {ability: independent, aids: Rollator},
+     de_self: ["Mit dem Rollator gehe ich allein.", "Ich habe einen Rollator, damit geht es allein."],
+     de_other: ["Mit dem Rollator geht sie allein.", "Sie hat einen Rollator, damit kommt sie allein zurecht.", "Mit seinem Rollator geht er allein."],
+     en_self: ["I walk on my own with a walker.", "I have a walker, with it I manage alone."],
+     en_other: ["She walks on her own with a walker.", "She has a walker and manages alone with it.", "He gets around alone with his walker."]}
+  - {q: moving_inside, focus: ability, facts: {ability: partial, physical_help: true, tasks: {get_up_or_transfer: partial}},
+     de_self: ["Beim Aufstehen aus dem Bett brauche ich Hilfe.", "Aus dem Sessel muss mir jemand aufhelfen."],
+     de_other: ["Beim Aufstehen aus dem Bett helfe ich ihr.", "Aus dem Sessel muss ich ihr aufhelfen.", "Ich helfe ihm beim Aufstehen."],
+     en_self: ["I need help getting out of bed.", "Someone has to help me up from the armchair."],
+     en_other: ["I help her get out of bed.", "I have to help her up from the armchair.", "I help him stand up."]}
+  - {q: moving_inside, focus: ability, facts: {ability: partial, supervision: true},
+     de_self: ["Es sollte jemand dabei sein, wenn ich gehe, ich bin unsicher."],
+     de_other: ["Ich gehe neben ihr her, weil sie unsicher ist.", "Sie ist schon gestürzt, ich passe beim Gehen auf."],
+     en_self: ["Someone should be with me when I walk, I'm unsteady."],
+     en_other: ["I walk next to her because she is unsteady.", "She has fallen before, I keep an eye on her when she walks."]}
+  - {q: moving_inside, focus: ability, facts: {ability: dependent, physical_help: true},
+     de_self: ["Ich bin im Rollstuhl und muss geschoben werden.", "Gehen kann ich gar nicht mehr."],
+     de_other: ["Sie sitzt im Rollstuhl, ich muss sie schieben.", "Sie kann gar nicht mehr gehen.", "Ich muss ihn überall hinbringen."],
+     en_self: ["I'm in a wheelchair and have to be pushed.", "I can't walk at all anymore."],
+     en_other: ["She is in a wheelchair, I have to push her.", "She can't walk at all anymore.", "I have to take him everywhere."]}
+
+  # ------------------------------------------------------------------ household
+  - {q: shopping, focus: ability, facts: {ability: independent},
+     de_self: ["Den Haushalt mache ich noch selbst.", "Einkaufen, Putzen und Wäsche mache ich selbst."],
+     de_other: ["Den Haushalt macht sie noch selbst.", "Einkaufen und Putzen schafft sie allein."],
+     en_self: ["I still do my own housework.", "I do my own shopping, cleaning and laundry."],
+     en_other: ["She still does her own housework.", "She manages shopping and cleaning on her own."]}
+  - {q: shopping, focus: ability, facts: {ability: dependent, physical_help: true, tasks: {obtain_necessities: dependent, clean_home: dependent, laundry: dependent, heating: dependent, go_outside: dependent}},
+     de_self: ["Den ganzen Haushalt macht meine Tochter.", "Im Haushalt kann ich gar nichts mehr."],
+     de_other: ["Den ganzen Haushalt mache ich.", "Im Haushalt mache ich alles für sie.", "Sie kann im Haushalt gar nichts mehr.", "Einkaufen, Putzen, Wäsche, das mache alles ich."],
+     en_self: ["My daughter does all the housework.", "I can't do anything around the house anymore."],
+     en_other: ["I do all the housework.", "I do everything around the house for her.", "She can't do anything in the household anymore.", "Shopping, cleaning, laundry, I do all of it."]}
+  - {q: shopping, focus: ability, facts: {ability: partial, physical_help: true, tasks: {obtain_necessities: dependent, clean_home: dependent}},
+     de_self: ["Einkaufen und Putzen macht jemand für mich."],
+     de_other: ["Einkaufen und Putzen mache ich für sie.", "Ich kaufe für sie ein und putze die Wohnung."],
+     en_self: ["Someone does my shopping and cleaning."],
+     en_other: ["I do her shopping and cleaning.", "I shop for her and clean the flat."]}
+  - {q: shopping, focus: ability, facts: {ability: partial, physical_help: true, tasks: {obtain_necessities: dependent}},
+     de_self: ["Einkaufen kann ich nicht mehr, das macht jemand für mich."],
+     de_other: ["Das Einkaufen übernehme ich.", "Ich gehe für sie einkaufen.", "Einkaufen kann sie nicht mehr allein."],
+     en_self: ["I can't go shopping anymore, someone does it for me."],
+     en_other: ["I do the shopping.", "I go shopping for her.", "She can't go shopping on her own anymore."]}
+  - {q: shopping, focus: ability, facts: {ability: partial, physical_help: true, tasks: {clean_home: dependent, laundry: dependent}},
+     de_self: ["Putzen und Wäsche schaffe ich nicht mehr."],
+     de_other: ["Putzen und Wäsche mache ich.", "Die Wohnung putze ich und die Wäsche mache ich auch."],
+     en_self: ["I can't manage cleaning and laundry anymore."],
+     en_other: ["I do the cleaning and the laundry.", "I clean the flat and do the laundry too."]}
+  - {q: shopping, focus: ability, facts: {ability: partial, physical_help: true, tasks: {go_outside: dependent}},
+     de_self: ["Zum Arzt muss mich jemand begleiten."],
+     de_other: ["Zum Arzt begleite ich sie.", "Zu Terminen muss ich sie bringen."],
+     en_self: ["Someone has to come with me to the doctor."],
+     en_other: ["I take her to the doctor.", "I have to bring her to appointments."]}
+
+  # ------------------------------------------------------------------ supervision
+  - {q: supervision, focus: ability, facts: {ability: independent},
+     de_self: ["Ich kann gut allein bleiben.", "Allein zu Hause ist kein Problem."],
+     de_other: ["Sie kann gut allein bleiben.", "Allein zu Hause ist bei ihr kein Problem.", "Er kann ohne Probleme allein bleiben."],
+     en_self: ["I can stay alone just fine.", "Being home alone is no problem."],
+     en_other: ["She can stay alone just fine.", "Being home alone is no problem for her.", "He can stay alone without any problems."]}
+  - {q: supervision, focus: ability, facts: {ability: partial, supervision: true},
+     de_self: ["Ein paar Stunden kann ich allein bleiben, aber nicht länger."],
+     de_other: ["Ein, zwei Stunden kann sie allein bleiben, länger nicht.", "Kurz kann sie allein bleiben, aber jemand muss regelmäßig nachschauen.", "Ich rufe mehrmals am Tag an und schaue vorbei."],
+     en_self: ["I can stay alone for a few hours, but not longer."],
+     en_other: ["She can stay alone for an hour or two, not longer.", "She can be alone briefly, but someone has to check on her regularly.", "I call several times a day and drop by."]}
+  - {q: supervision, focus: ability, facts: {ability: dependent, supervision: true},
+     de_self: ["Allein bleiben geht nicht mehr, ich vergesse den Herd."],
+     de_other: ["Sie kann nicht mehr allein bleiben.", "Sie vergisst den Herd, jemand muss immer da sein.", "Sie läuft weg, wenn niemand aufpasst.", "Es muss die meiste Zeit jemand in der Nähe sein."],
+     en_self: ["I can't stay alone anymore, I forget the stove."],
+     en_other: ["She can't stay alone anymore.", "She forgets the stove, someone always has to be there.", "She wanders off if nobody watches her.", "Someone has to be nearby most of the time."]}

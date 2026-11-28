@@ -851,8 +851,8 @@ class Conversation:
         answer = after.answers.get(before.question_id) if before.question_id else None
         engine = _engine.get() or "local_rules"
         entry["engine"] = engine
-        if engine in ("rules", "fast_model"):
-            entry["model"] = settings.fast_llm_model if engine == "fast_model" else "rules"
+        if engine in ("rules", "answer_bank", "fast_model"):
+            entry["model"] = settings.fast_llm_model if engine == "fast_model" else engine
         session_log.write(session_id, "turn", **entry, ms=round((time.monotonic() - started) * 1000),
                           reply=response.reply, next_question_id=after.question_id, next_phase=after.phase,
                           status=answer.status if answer else None,
@@ -923,7 +923,7 @@ class Conversation:
             # big model is needed.
             local_text = mask_local(req.text)
             previous_answer = snapshot.answers.get(snapshot.question_id)
-            fast = fast_path.rules(snapshot, local_text) or fast_path.fast_model(
+            fast = fast_path.rules(snapshot, local_text) or fast_path.bank(snapshot, local_text) or fast_path.fast_model(
                 snapshot, local_text, previous_answer.facts if previous_answer else None)
             if fast:
                 safe_text = local_text if not settings.is_external("chat") else sanitize_for("chat", req.text)

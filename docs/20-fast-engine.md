@@ -6,6 +6,7 @@ understanding the answer. `backend/app/fast_path.py` tries the fast ways first.
 | Tier | What | Typical time | Used when |
 | --- | --- | --- | --- |
 | 1. Rules | Word patterns in German and English | ~0 ms | Unambiguous short answers: "Sie zieht sich allein an, kein Problem", "jeden Tag" when frequency is asked, "weiß ich nicht" |
+| 1b. Answer bank | `rules/answer_bank.yaml`: about 500 frequent answers in German and English, about oneself and about a relative, labelled like an assessor would | ~0 ms | The answer is almost word for word a known one ("Ich muss sie an die Tabletten erinnern", "Nein, das nicht.") |
 | 2. Small model | `FAST_LLM_MODEL` (default `qwen3:1.7b`) in Ollama, native `/api/chat` with a strict JSON form (`format`), temperature 0, thinking off, `keep_alive` | ~1–2 s | Normal answers; the model also says whether the answer was clear |
 | 3. Big model | The chat model (`qwen3:8b` locally, or OpenAI/Claude) | 5–15 s locally | Only when tiers 1 and 2 are not sure: help mentioned with doubt, contradictions, someone else described, vague answers |
 
@@ -42,3 +43,26 @@ On `/dev`, the "Model and voice" panel has a "Fast path" checkbox and the fast m
 can be compared live; the session log panel shows which engine answered each turn.
 
 Install the small model once: `ollama pull qwen3:1.7b` (about 1.4 GB), or re-run `scripts/setup-local.ps1`.
+
+
+## Answer bank (`rules/answer_bank.yaml`, `backend/app/answer_bank.py`)
+
+Synthetic, team-written answers (no real people), grouped by activity and by what was asked
+(`ability`, `help_type`, `frequency`, `diagnosed_dementia`), each with the facts an assessor would note.
+Labelling rules are at the top of the file (minor help is partial; habit is not a need; nothing
+invented).
+
+- **Instant match:** only near-identical answers, with the same negation words ("allein" never matches
+  "nicht allein"), the same language and the same person. Word similarity cannot safely recognise
+  reworded answers ("jemand erinnert mich" vs. "jemand ist in der Nähe" look alike), so this tier is strict.
+- **Examples for the small model:** the three most similar, distinct bank answers are put into its
+  prompt as "how similar answers are noted". This is where the bank helps most.
+- **Test set:** `python scripts/eval_answer_bank.py` checks leave-one-out precision and a list of tricky
+  answers that must never be decided instantly (it fails if one is). On the laptop,
+  `backend\.venv\Scripts\python scripts\eval_answer_bank.py --model qwen3:1.7b --sample 60 --verbose`
+  measures the small model against the bank (share decided, share right, time).
+
+**Adding answers:** copy real test answers from the session logs (`scripts/analyse_sessions.py`
+lists the ones that needed the big model) into the matching entry, or add an entry; then run the
+evaluation script. Next step for reworded answers: a small multilingual embedding model
+(for example multilingual-e5-small, about 120 MB) for meaning-based matching against the bank.
