@@ -10,8 +10,11 @@ A voice assistant that helps families **prepare for the Pflegegeld assessment vi
 
 ## Start here
 
+**Live demo:** https://gehoert.fly.dev (open to everyone). How it is hosted and deployed: [docs/21-hosting.md](docs/21-hosting.md).
+
 | I want to | Read |
 |---|---|
+| Deploy or debug the live site (Fly.io) | [docs/21-hosting.md](docs/21-hosting.md) |
 | Run it (laptop, phone, profiles, tests) | [docs/16-commands.md](docs/16-commands.md) |
 | Understand how it works | [docs/15-how-it-works.md](docs/15-how-it-works.md) |
 | Change code with an AI coding agent | [AGENTS.md](AGENTS.md) |
@@ -105,7 +108,8 @@ rules/      einstv.yaml (activity hours, levels, amounts), questions.yaml, SOURC
 frontend/   React + Vite + TypeScript: the voice interview (/ for users, /dev for developers)
 demo/       fictional persona + scripted demo answers
 docs/       current setup/implementation guides; historical research, plans, MVP spec and pitch/
-scripts/    local/dev/sharing launchers and explicit model-asset setup
+scripts/    local/dev/sharing launchers, model-asset setup, eval and log analysis
+Dockerfile, fly.toml   the live site on Fly.io (docs/21-hosting.md)
 .github/    CI workflow, PR template
 ```
 
@@ -120,7 +124,9 @@ The current session API lives under `/api/assessment`: `/config`, `/start`, and 
 ## Status
 
 - Rule values are taken from the Einstufungsverordnung (version 05.11.2025) with a paragraph per value, but are **not yet confirmed by a domain expert** (see `rules/SOURCES.md`, `docs/14-rules-and-levels.md`).
-- Default frontend: section-based interview, review corrections, unknowns, PDF and deletion are implemented. Natural conversation requires a locally provisioned Privacy Filter and OpenAI API key. Recognition uses local Whisper; ElevenLabs v4 Turbo playback needs its own key and selected voice. Local/text playback is the fallback.
+- Voice interview with cards, review, skip / "I don't know", estimate, PDF and deletion. Answers are read by fixed rules and an answer bank first; only unclear answers go to the AI model (OpenAI `gpt-4.1-mini` online).
+- Privacy filter before any external AI: local OpenAI Privacy Filter on the laptop, the same model at NEAR AI Cloud (enclave) on the live site. Speech to text: OpenAI online, local Whisper on the laptop. Voice: ElevenLabs.
+- 15 fictional test cases (`demo/eval_cases.yaml`, `scripts/eval_cases.py`): 14/15 levels right with the real model on the last run.
 - Full legal questionnaire coverage and professional validation remain outside this technical slice. Email sending is not implemented.
 
 ## Team and ownership
@@ -128,8 +134,8 @@ The current session API lives under `/api/assessment`: `/config`, `/start`, and 
 | Area | Folder | Owner |
 |---|---|---|
 | Rules, levels and report | `rules/`, `backend/app/assessment_rules.py`, `backend/app/assessment_report.py` | Vlad |
-| Backend and LLM | `backend/app/` | TBD |
-| Frontend | `frontend/` | TBD |
-| Voice, PDF, hosting, README | `backend/app/transcription*.py`, `backend/app/synthesis*.py`, `backend/app/assessment_report.py`, `frontend/src/useAssistantSpeech.ts`, `frontend/src/useAudioRecorder.ts`, `scripts/` | TBD |
+| Conversation engine, fast path, eval, hosting | `backend/app/conversation.py`, `fast_path.py`, `implications.py`, `privacy_near.py`, `scripts/eval_cases.py`, `Dockerfile`, `fly.toml` | Vlad |
+| Interview flow, frontend, timing | `backend/app/assessment.py`, `frontend/`, `debug_log.py` | Sergei |
+| Business, branding, pitch | `docs/pitch/`, `assets/brand/` | Ibrahim |
 
 Team: Vlad, Sergei, Pavel, Ibrahim.

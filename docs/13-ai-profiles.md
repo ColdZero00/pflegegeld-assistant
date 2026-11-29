@@ -38,11 +38,11 @@ Suggested pitch sequence: show the interview in `api` (best voice), then restart
 
 | Data | Local part | API part |
 |---|---|---|
-| Typed / transcribed answers to chat | stay on the laptop; names, phone and insurance numbers, e-mails are masked by patterns | pass the **local OpenAI Privacy Filter** first; blocked if the filter is missing or unsure |
+| Typed / transcribed answers to chat | stay on the laptop; names, phone and insurance numbers, e-mails are masked by patterns | pass the **OpenAI Privacy Filter** first (local model, or at NEAR AI in an enclave with `PRIVACY_FILTER=nearai`, as on the live site); blocked if the filter is missing or unsure |
 | Assistant sentences to the voice | stay on the laptop | pass the Privacy Filter first; audio is refused if its text changed |
 | Recordings (speech-to-text) | transcribed in RAM on the laptop | **sent to OpenAI as audio** in the `api` profile. Audio cannot be text-filtered: this is the one unfiltered boundary, so use fictional cases only |
 
-Nothing is stored: sessions live in RAM and expire; no audio files, transcripts or logs of user text.
+Nothing is stored: sessions live in RAM and expire; no audio files, transcripts or logs of user text (except the opt-in `SESSION_LOG=true` answer log for test sessions with invented answers). Privacy filter options: [21-hosting.md](21-hosting.md#privacy-filter-options-privacy_filter).
 
 ## One-time setup on Windows (all profiles)
 
