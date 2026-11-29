@@ -20,13 +20,13 @@ class Settings(BaseSettings):
     interview_model: str = "gpt-4.1-mini"
     privacy_filter_checkpoint: str = ""
     privacy_filter_device: Literal["cpu", "cuda"] = "cpu"
-    # "opf" = local OpenAI Privacy Filter model (2.7 GB, needs ~6 GB RAM); "azure" = Azure AI
-    # Language PII detection (no model on the server; raw text goes to Azure, use an EU region).
-    privacy_filter: Literal["opf", "azure"] = "opf"
-    azure_language_endpoint: str = ""
-    azure_language_key: str = ""
-    azure_language_lang: str = "de"
-    azure_language_timeout_seconds: float = 10.0
+    # Privacy filter before external AI services:
+    #   "opf"      local OpenAI Privacy Filter model (2.7 GB, needs ~6 GB RAM)
+    #   "nearai"   the same model at NEAR AI Cloud, inside an attested enclave (NEARAI_API_KEY)
+    #   "patterns" no model: fixed patterns only (emails, phone, insurance and account numbers)
+    privacy_filter: Literal["opf", "nearai", "patterns"] = "opf"
+    nearai_api_key: str = ""
+    nearai_privacy_timeout_seconds: float = 10.0
     assessment_ttl_seconds: int = 1800
     assessment_max_sessions: int = 128
     speech_model_path: str = ""

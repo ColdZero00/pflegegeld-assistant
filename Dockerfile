@@ -25,5 +25,5 @@ ENV AI_PROFILE=api \
     FAST_LLM_MODEL="" \
     SESSION_LOG=false
 EXPOSE 8080
-# With PRIVACY_FILTER=azure there is no local model to download (and no volume needed).
-CMD ["sh", "-c", "[ \"$PRIVACY_FILTER\" = azure ] || [ -f /data/privacy-filter/original/config.json ] || python scripts/setup_privacy_filter.py --directory /data/privacy-filter; cd backend && exec uvicorn app.main:app --host 0.0.0.0 --port 8080 --no-access-log"]
+# With PRIVACY_FILTER=nearai or patterns there is no local model to download (and no volume needed).
+CMD ["sh", "-c", "[ \"${PRIVACY_FILTER:-opf}\" != opf ] || [ -f /data/privacy-filter/original/config.json ] || python scripts/setup_privacy_filter.py --directory /data/privacy-filter; cd backend && exec uvicorn app.main:app --host 0.0.0.0 --port 8080 --no-access-log"]

@@ -72,7 +72,7 @@ class ClientEvent(Model):
         # Server durations are duplicated in server records; accept only the fixed stages.
         allowed = frozenset("""total fast_rules fast_model fast_decode answer_bank answer_bank_match answer_bank_examples answer_bank_load upload asr asr_decode asr_model_load asr_model_wait asr_inference
  conversation conversation_turn privacy_filter privacy_filter_wait privacy_model_load privacy_inference
- privacy_rebuild privacy_azure local_mask chat_input_privacy chat_context_privacy chat_output_privacy chat_parse
+ privacy_rebuild privacy_nearai local_mask chat_input_privacy chat_context_privacy chat_output_privacy chat_parse
  chat_attempt openai chat_local chat_anthropic chat_http chat_decode chat_client
  provider_connect provider_tls provider_send_headers provider_send_body provider_wait_headers
  provider_receive_body speech_prepared speech_cache_lookup tts_privacy_input tts_privacy_output tts_queue

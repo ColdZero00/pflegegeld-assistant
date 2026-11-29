@@ -9,10 +9,9 @@ primary_region = 'fra'
 [build]
 
 [env]
-  # Privacy filter via Azure AI Language (EU region): no 2.7 GB model, so a 1 GB machine is enough.
-  # Secrets needed: AZURE_LANGUAGE_ENDPOINT, AZURE_LANGUAGE_KEY (plus the OpenAI/ElevenLabs keys).
-  PRIVACY_FILTER = 'azure'
-  AZURE_LANGUAGE_LANG = 'de'
+  # Privacy filter at NEAR AI (same OpenAI model, in an enclave): no 2.7 GB model, 1 GB machine.
+  # Secrets: NEARAI_API_KEY, OPENAI_API_KEY, ELEVENLABS_API_KEY, DEMO_ACCESS_TOKEN (+ ElevenLabs voice/model).
+  PRIVACY_FILTER = 'nearai'
 
 [http_service]
   internal_port = 8080
