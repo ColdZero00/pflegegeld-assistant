@@ -248,7 +248,9 @@ export default function AssessmentApp({ developer = false, onSession }: {
           logEvent({ type: "failure", name: kind, outcome: cause instanceof NetworkFailure ? cause.stage : "start",
             status: cause instanceof AssessmentError ? cause.status : undefined, error: cause instanceof Error ? cause.name : "unknown" });
           timing.end(kind);
-          reset(); setError(kind === "connection" ? t.failures.connection : t.startFailed);
+          // 403 = the link has no (or an old) invite code: say so instead of "try again".
+          const noInvite = cause instanceof AssessmentError && cause.status === 403;
+          reset(); setError(noInvite ? t.needsInvite : kind === "connection" ? t.failures.connection : t.startFailed);
           if (abandoned) void deleteAssessment(abandoned, true).catch(() => {});
         } else await handleError(cause);
       }
